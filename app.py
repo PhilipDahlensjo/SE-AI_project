@@ -1,19 +1,20 @@
 """EnergyPilot demo page (issue #9, R1 and R2).
 
-Pick an appliance, a run time and a deadline, press Plan, and see the cheapest
+Pick an appliance, a run time, the earliest start and a deadline, press Plan, and see the cheapest
 start time in the price chart with a short explanation.
 
 Run: streamlit run app.py
 """
 import math
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from app.explanation import explain
-from app.prices import load_prices
+from app.forecast import DEMO_DAY, load_actual, load_forecast
+from app.report import savings
 from app.scheduler import cheapest_start, touches_quiet
 
 SLOT = timedelta(minutes=15)
@@ -29,22 +30,19 @@ APPLIANCES = {
 
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡")
 st.title("EnergyPilot")
-st.caption("Prices are made-up example prices (KRW/kWh), so the saving is an estimate, not a real bill.")
-
-today = date.today()
-# Plan from the next 15-minute slot, so a start time is never in the past.
-earliest = pd.Timestamp.now().ceil("15min")
-prices = load_prices(today)
-prices = prices[prices["start"] >= earliest].reset_index(drop=True)
+prices, method = load_forecast()
+st.info(f"Replay of {DEMO_DAY:%b %d, %Y}. Price forecast: {method}, made from KPX prices before that day.")
+st.caption("KPX prices are wholesale prices, so the saving is an estimate, not a real bill.")
 
 appliance = st.selectbox("Appliance", list(APPLIANCES))
 default_minutes, power = APPLIANCES[appliance]
 run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15)
 st.caption(f"Assumed average power: {power} kW")
-day = st.selectbox("Deadline day", [today, today + timedelta(days=1)], index=1,
-                   format_func=lambda d: "Today" if d == today else "Tomorrow")
-deadline_time = st.time_input("Done by", time(7, 0), step=SLOT)
-deadline = datetime.combine(day, deadline_time)
+earliest_time = st.time_input("Start no earlier than", time(17, 0), step=SLOT)
+deadline_time = st.time_input("Done by", time(23, 45), step=SLOT)
+earliest = datetime.combine(DEMO_DAY, earliest_time)
+deadline = datetime.combine(DEMO_DAY, deadline_time)
+prices = prices[prices["start"] >= earliest].reset_index(drop=True)
 quiet = None
 if st.checkbox("Use quiet hours"):
     quiet = (st.time_input("Quiet from", time(22, 0), step=SLOT),
@@ -68,10 +66,13 @@ if st.button("Plan", type="primary"):
         baseline = next(s for s in prices["start"] if not touches_quiet(s, slots, quiet))
         st.write(f"{explain(appliance, prices, start, baseline, slots, power)} "
                  f"Done before the deadline, {deadline:%a %H:%M}.")
+        real = savings(load_actual(), start, baseline, slots, power)
+        st.caption(f"Check with the real prices that day: this run would have cost {real['cost']:.0f} {UNIT}, "
+                   f"and starting at {baseline:%H:%M} {real['base_cost']:.0f} {UNIT}.")
 
 chart = alt.Chart(prices).mark_line(interpolate="step-after").encode(
     x=alt.X("start:T", title="Time", axis=alt.Axis(format="%a %H:%M")),  # 24-hour, like "Done by"
-    y=alt.Y("price:Q", title=f"Price ({UNIT}/kWh)"),
+    y=alt.Y("price:Q", title=f"Forecast price ({UNIT}/kWh)"),
 )
 if window:
     shade = alt.Chart(pd.DataFrame({"start": [window[0]], "end": [window[1]]})).mark_rect(
