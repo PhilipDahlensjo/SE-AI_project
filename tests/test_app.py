@@ -58,3 +58,69 @@ def test_comparison_starts_outside_the_quiet_hours():
     at.button[0].click().run()
     assert not at.exception
     assert any("tarting at 06:00" in m.value for m in at.markdown)
+
+
+def click(at, label):
+    next(b for b in at.button if b.label == label).click().run()
+    assert not at.exception
+
+
+def test_nothing_is_logged_before_accept():
+    at = run_app()
+    click(at, "Plan")
+    assert at.session_state.log == []
+    assert len(at.table) == 0
+
+
+def test_accepted_runs_end_up_in_the_log():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    assert len(at.success) == 0  # the proposal is gone, so it can't be accepted twice
+    at.selectbox[0].set_value("Dishwasher").run()
+    click(at, "Plan")
+    click(at, "Accept")
+    log = at.table[0].value
+    assert log["Appliance"].tolist() == ["Washing machine", "Dishwasher"]
+    assert log["Start"].tolist()[0] == "21:00"
+    assert log["Cost (KRW)"].tolist()[0] == 200
+    assert log["Why"].tolist()[0].startswith("Washing machine runs 21:00–23:00, 28 % cheaper")
+    assert log["Why"].tolist()[1].startswith("Dishwasher runs")
+
+
+def test_old_proposal_disappears_when_the_form_changes():
+    at = run_app()
+    click(at, "Plan")
+    at.time_input[1].set_value(time(22, 0)).run()
+    assert len(at.success) == 0
+    assert [b.label for b in at.button] == ["Plan"]
+
+
+def test_same_appliance_cannot_overlap():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00-23:00
+    at.checkbox[0].check().run()  # quiet from 22:00, so now it wants 20:00-22:00
+    click(at, "Plan")
+    assert "already planned 21:00–23:00" in at.warning[0].value
+    assert "Accept" not in [b.label for b in at.button]
+
+
+def test_same_appliance_can_run_right_after():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00-23:00
+    at.time_input[1].set_value(time(21, 0)).run()  # now it has to be done by 21:00
+    click(at, "Plan")
+    click(at, "Accept")  # 19:00-21:00
+    assert at.table[0].value["Start"].tolist() == ["21:00", "19:00"]
+
+
+def test_different_appliances_can_overlap():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    at.selectbox[0].set_value("Dryer").run()
+    click(at, "Plan")
+    click(at, "Accept")
+    assert at.table[0].value["Start"].tolist() == ["21:00", "21:00"]
