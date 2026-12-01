@@ -1,0 +1,8 @@
+# Same colours as the presentation slides (issue #39): dark grey text, amber accent.
+[theme]
+base = "light"
+primaryColor = "#E8A33D"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF2F4"
+textColor = "#1B262C"
+font = "sans serif"
