@@ -141,16 +141,27 @@ if active:
     # one key per run, so the time starts at that run's start when another run is picked
     hh, mm = map(int, log[i]["Start"].split(":"))
     new_time = time_col.time_input("Move to", time(hh, mm), step=SLOT, key=f"move_to_{log[i]['#']}")
-    if move_col.button("Move"):
-        moved, error = move(log[i], datetime.combine(DEMO_DAY, new_time), day_prices, log)
-        if error:
-            st.error(error)
-        else:
-            log[i] = moved
-            st.rerun()  # so the proposal above is checked against the changed log
+    # check the move before the button is pressed, so the user sees the price change first
+    moved, error = move(log[i], datetime.combine(DEMO_DAY, new_time), day_prices, log)
+    same_time = error is None and moved["Start"] == log[i]["Start"]
+    if move_col.button("Move", disabled=error is not None or same_time):
+        log[i] = moved
+        st.rerun()  # so the proposal above is checked against the changed log
     if cancel_col.button("Cancel run"):
         log[i] = cancel(log[i])
         st.rerun()
+    if error:
+        st.error(error)
+    elif not same_time:
+        old, new = log[i][f"Cost ({UNIT})"], moved[f"Cost ({UNIT})"]
+        change = f"{abs(new - old)} {UNIT} ({abs(new - old) / old:.0%})" if old else f"{abs(new - old)} {UNIT}"
+        text = f"Moving to {moved['Start']}: forecast cost {new} {UNIT}"
+        if new > old:
+            st.warning(f"{text}, {change} more than now ({old} {UNIT}).")
+        elif new < old:
+            st.success(f"{text}, {change} less than now ({old} {UNIT}).")
+        else:
+            st.info(f"{text}, the same as now.")
 if log:
     st.table(pd.DataFrame(log)[["#", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
 else:

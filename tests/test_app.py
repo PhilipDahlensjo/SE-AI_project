@@ -160,9 +160,21 @@ def test_move_past_the_deadline_is_refused_on_the_page():
     at = run_app()
     click(at, "Plan")
     click(at, "Accept")
-    move_to(at, (22, 0))  # would end 00:00, deadline 23:45
-    assert "after the deadline" in at.error[0].value
+    at.time_input(key="move_to_1").set_value(time(22, 0)).run()  # would end 00:00, deadline 23:45
+    assert "after the deadline" in at.error[0].value  # shown before pressing Move
+    assert next(b for b in at.button if b.label == "Move").disabled
     assert at.table[0].value["Start"].tolist() == ["21:00"]
+
+
+def test_price_change_is_shown_before_moving():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00-23:00, 200 KRW
+    at.time_input(key="move_to_1").set_value(time(19, 0)).run()
+    warning = at.warning[0].value
+    assert warning.startswith("Moving to 19:00: forecast cost ")
+    assert "more than now (200 KRW)" in warning
+    assert at.table[0].value["Start"].tolist() == ["21:00"]  # nothing moved yet
 
 
 def test_cancelled_run_does_not_block_a_new_plan():
