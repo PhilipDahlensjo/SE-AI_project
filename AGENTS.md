@@ -90,8 +90,12 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
 - Docs: `README.md` (AI course blog), `main.tex` + `EnergyPilot_A_B.pdf` (SE documents), `AGENTS.md`
   (`CLAUDE.md` only imports this file, so edit `AGENTS.md`). Don't move `main.tex` without asking the group.
 - Code (status Nov. 26):
-  - `app.py` – Streamlit demo page (Jasmin, R1/R2): pick appliance and deadline, press Plan, see start time,
-    explanation and price chart, press Accept to add the run to the decision log (`st.session_state`, lost on reload).
+  - `app.py` – Streamlit demo page (Jasmin, R1/R2/R7): pick appliance and deadline, press Plan, see start time,
+    explanation and price chart, press Accept to add the run to the decision log (`st.session_state`, lost on reload),
+    then cancel or move a run in the log.
+  - `app/override.py` – `cancel(run)`, `move(run, new_start, prices, runs)` and `clash(run, runs)` (Jasmin, R7, #29).
+    A move is checked against the deadline, quiet hours and the same appliance's other runs. Changed runs get
+    Manual = "Yes"; replanning (R9) must not change them.
   - `app/prices.py` – `load_prices(day=None)` (Emil, R3): 48 h from midnight, made-up day from `app/prices.csv` used twice.
     Not used by the demo page since #24.
   - `app/scheduler.py` – `cheapest_start(prices, duration_slots, deadline, quiet=None)` (Filip, R5).
@@ -103,7 +107,7 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
   - `app/forecast.py` – `load_forecast()` and `load_actual()` (Filip, #24). Uses
     `ai/data/kpx/forecast_2026-11-16.csv` (Chronos-2) if it exists, otherwise same hour last week.
   - `tests/` – pytest tests for each module, plus `test_app.py` that runs the demo page.
-  - Not built yet: SQLite database (R1/R6), simulated start and maximum load (R5), override (R7), usage forecast (R4), replanning (R9).
+  - Not built yet: SQLite database (R1/R6), simulated start and maximum load (R5), usage forecast (R4), replanning (R9).
 - Shared interfaces (in use, don't change without asking):
   - Price table: pandas DataFrame with columns `start` (timestamp) and `price` (KRW/kWh), one row per
     15-minute slot, sorted by time.
