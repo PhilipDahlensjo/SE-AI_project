@@ -84,8 +84,8 @@ def test_accepted_runs_end_up_in_the_log():
     assert log["Appliance"].tolist() == ["Washing machine", "Dishwasher"]
     assert log["Start"].tolist()[0] == "21:00"
     assert log["Cost (KRW)"].tolist()[0] == 200
-    assert log["Why"].tolist()[0].startswith("Washing machine runs 21:00–23:00, 28 % cheaper")
-    assert log["Why"].tolist()[1].startswith("Dishwasher runs")
+    assert log["Reason"].tolist()[0].startswith("Washing machine runs 21:00–23:00, 28 % cheaper")
+    assert log["Reason"].tolist()[1].startswith("Dishwasher runs")
 
 
 def test_old_proposal_disappears_when_the_form_changes():
@@ -139,7 +139,7 @@ def test_user_can_cancel_a_run():
     log = at.table[0].value
     assert log["Status"].tolist() == ["Cancelled"]
     assert log["Manual"].tolist() == ["Yes"]
-    assert log["Why"].tolist() == ["Changed by user: cancelled."]
+    assert log["Reason"].tolist() == ["Changed by user: cancelled."]
     assert "Move" not in [b.label for b in at.button]  # nothing left to change
 
 
@@ -152,7 +152,7 @@ def test_user_can_move_a_run():
     assert (log["Start"].tolist(), log["End"].tolist()) == (["19:00"], ["21:00"])
     assert log["Status"].tolist() == ["Moved"]
     assert log["Manual"].tolist() == ["Yes"]
-    assert log["Why"].tolist() == ["Changed by user: moved from 21:00 to 19:00."]
+    assert log["Reason"].tolist() == ["Changed by user: moved from 21:00 to 19:00."]
     assert log["Cost (KRW)"].tolist()[0] > 200  # 21:00 was the cheapest start
 
 

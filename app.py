@@ -101,7 +101,7 @@ with result_col:
                        f"and starting at {baseline:%H:%M} {real['base_cost']:.0f} {UNIT}.")
             # slots, power, deadline and quiet are kept so the run can be moved later (R7)
             run = {"#": len(st.session_state.log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
-                   "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned",
+                   "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Reason": text, "Status": "Planned",
                    "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet}
             other = clash(run, st.session_state.log)
             if other:
@@ -163,6 +163,6 @@ if active:
         else:
             st.info(f"{text}, the same as now.")
 if log:
-    st.table(pd.DataFrame(log)[["#", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
+    st.table(pd.DataFrame(log)[["#", "Appliance", "Start", "End", f"Cost ({UNIT})", "Reason", "Status", "Manual"]])
 else:
     st.caption("No accepted runs yet.")

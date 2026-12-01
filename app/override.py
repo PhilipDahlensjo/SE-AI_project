@@ -32,7 +32,7 @@ def clash(run, runs):
 
 def cancel(run):
     """Return the run as cancelled by the user."""
-    return {**run, "Status": "Cancelled", "Manual": "Yes", "Why": "Changed by user: cancelled."}
+    return {**run, "Status": "Cancelled", "Manual": "Yes", "Reason": "Changed by user: cancelled."}
 
 
 def move(run, new_start, prices, runs):
@@ -49,5 +49,5 @@ def move(run, new_start, prices, runs):
         return None, f"{run['Appliance']} is already planned {other['Start']}–{other['End']}."
     cost = run_cost(prices, new_start, run["slots"], run["power"])
     moved.update({f"Cost ({UNIT})": round(cost), "Status": "Moved", "Manual": "Yes",
-                  "Why": f"Changed by user: moved from {run['Start']} to {new_start:%H:%M}."})
+                  "Reason": f"Changed by user: moved from {run['Start']} to {new_start:%H:%M}."})
     return moved, None
