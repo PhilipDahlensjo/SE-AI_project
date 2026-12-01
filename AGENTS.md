@@ -24,8 +24,8 @@ for LG is on **Dec. 11, 2026**.
   times**. A deterministic scheduler calculates them, so the result is testable. Explanations are text
   templates filled with numbers from the scheduler.
 - Every plan is checked against hard rules (deadlines, quiet hours, safety) before it runs.
-  Status Nov. 26: the demo scheduler only checks the deadline. Quiet hours and the maximum household
-  load from the spec (R5) are not implemented yet.
+  Status Nov. 30: the scheduler checks the deadline and quiet hours. The maximum household load
+  from the spec (R5) is not implemented yet.
 - Manual override by the user always wins.
 - The demo simulates appliance runs and can use historical wholesale prices. The forecast supplies price
   estimates. The R5 scheduler compares valid start times on a 15-minute grid and picks the lowest-cost
@@ -39,7 +39,7 @@ for LG is on **Dec. 11, 2026**.
   forecasts to decide when appliances run and how much a household saves.
 - Price data: South Korean wholesale System Marginal Price (SMP) from KPX/EPSIS, in
   `ai/convert_kpx.py` and `ai/data/kpx/prices_15min.csv` (`start`, `price` in KRW/kWh) on `main`.
-  The demo app does not use this file yet; it uses the made-up day in `app/prices.csv`.
+  The file ends on Nov. 16, 2026, so the demo replays that day (`app/forecast.py`).
   The CSV covers January 2024 to November 2026. The converter copies each observed hourly rate into its
   four quarter-hour slots for the scheduler. Use hourly observations to forecast the next 24 hours and
   repeat each forecast value across its four scheduler slots.
@@ -93,13 +93,17 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
   - `app.py` – Streamlit demo page (Jasmin, R1/R2): pick appliance and deadline, press Plan, see start time,
     explanation and price chart.
   - `app/prices.py` – `load_prices(day=None)` (Emil, R3): 48 h from midnight, made-up day from `app/prices.csv` used twice.
-  - `app/scheduler.py` – `cheapest_start(prices, duration_slots, deadline)` (Filip, R5).
+    Not used by the demo page since #24.
+  - `app/scheduler.py` – `cheapest_start(prices, duration_slots, deadline, quiet=None)` (Filip, R5).
   - `app/report.py` – `run_cost(...)` and `savings(prices, start, earliest, duration_slots, power_kw)` (Emil, R8).
   - `app/explanation.py` – `explain(appliance, prices, start, earliest, duration_slots, power_kw)` (Filip, R6),
     built on `savings()`.
-  - `ai/convert_kpx.py` + `ai/data/kpx/` – KPX prices (Philip, R4 data). No forecasting code yet.
+  - `ai/convert_kpx.py` + `ai/data/kpx/` – KPX prices (Philip, R4 data).
+  - `ai/baseline.py`, `ai/chronos_2.py` – price forecasts (Philip and Lucas, R4).
+  - `app/forecast.py` – `load_forecast()` and `load_actual()` (Filip, #24). Uses
+    `ai/data/kpx/forecast_2026-11-16.csv` (Chronos-2) if it exists, otherwise same hour last week.
   - `tests/` – pytest tests for each module, plus `test_app.py` that runs the demo page.
-  - Not built yet: SQLite database and decision log (R1/R6), override (R7), forecasting (R4), replanning (R9).
+  - Not built yet: SQLite database and decision log (R1/R6), override (R7), usage forecast (R4), replanning (R9).
 - Shared interfaces (in use, don't change without asking):
   - Price table: pandas DataFrame with columns `start` (timestamp) and `price` (KRW/kWh), one row per
     15-minute slot, sorted by time.
