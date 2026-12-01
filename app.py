@@ -14,7 +14,7 @@ import streamlit as st
 
 from app.explanation import explain
 from app.prices import load_prices
-from app.scheduler import cheapest_start
+from app.scheduler import cheapest_start, touches_quiet
 
 SLOT = timedelta(minutes=15)
 UNIT = "KRW"
@@ -45,20 +45,28 @@ day = st.selectbox("Deadline day", [today, today + timedelta(days=1)], index=1,
                    format_func=lambda d: "Today" if d == today else "Tomorrow")
 deadline_time = st.time_input("Done by", time(7, 0), step=SLOT)
 deadline = datetime.combine(day, deadline_time)
+quiet = None
+if st.checkbox("Use quiet hours"):
+    quiet = (st.time_input("Quiet from", time(22, 0), step=SLOT),
+             st.time_input("Quiet until", time(6, 0), step=SLOT))
+    if quiet[0] == quiet[1]:
+        st.warning("The quiet hours start and end at the same time, so they are not used.")
 
 window = None
 if st.button("Plan", type="primary"):
     slots = math.ceil(run_minutes / 15)
-    result = cheapest_start(prices, slots, deadline)
+    result = cheapest_start(prices, slots, deadline, quiet)
     if result is None:
-        st.error("Nothing fits before the deadline. Pick a later deadline or a shorter run time.")
+        st.error("Nothing fits before the deadline. Pick a later deadline, a shorter run time or fewer quiet hours.")
     else:
         start, cost_1kw = result
         end = start + slots * SLOT
         cost = cost_1kw * power
         window = (start, end)
         st.success(f"Starts {start:%H:%M}, costs {cost:.0f} {UNIT}")
-        st.write(f"{explain(appliance, prices, start, earliest, slots, power)} "
+        # compare with the first start the user would have been allowed to pick
+        baseline = next(s for s in prices["start"] if not touches_quiet(s, slots, quiet))
+        st.write(f"{explain(appliance, prices, start, baseline, slots, power)} "
                  f"Done before the deadline, {deadline:%a %H:%M}.")
 
 chart = alt.Chart(prices).mark_line(interpolate="step-after").encode(
