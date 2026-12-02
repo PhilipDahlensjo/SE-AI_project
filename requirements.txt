@@ -1,5 +1,5 @@
-altair
-chronos-forecasting>=2.0
-pandas
-pytest
-streamlit
+altair==6.3.0
+chronos-forecasting==2.3.2
+pandas==3.1.2
+pytest==9.2.0
+streamlit==1.68.0
