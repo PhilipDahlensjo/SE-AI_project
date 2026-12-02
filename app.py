@@ -17,7 +17,7 @@ import streamlit as st
 
 from app.db import add_device, list_devices
 from app.explanation import explain
-from app.forecast import DEMO_DAY, load_actual, load_forecast
+from app.forecast import current_time, load_actual, load_forecast
 from app.override import cancel, clash, move
 from app.report import savings
 from app.scheduler import cheapest_start, touches_quiet
@@ -33,11 +33,77 @@ def accept(run):
     st.session_state.planned = None
 
 
+def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_window):
+    start, end = now - timedelta(hours=12), now + timedelta(hours=24)
+    slots = pd.date_range(start.floor(SLOT), end.ceil(SLOT), freq=SLOT)
+    slot_days = slots.normalize()
+    frames = []
+    for day in slot_days.unique():
+        day_slots = slots[slot_days == day]
+        observed = daily_actual(day).set_index("start")["price"].reindex(day_slots)
+        observed = observed.where(observed.index <= now)
+        prices = observed
+        if observed.isna().any():
+            forecast = day_prices if day == now.normalize() else daily_forecast(day)[0]
+            prices = observed.combine_first(forecast.set_index("start")["price"].reindex(day_slots))
+        sources = observed.notna().map({True: "Observed", False: "Forecast"})
+        frames.append(pd.DataFrame({"start": day_slots, "price": prices.to_numpy(), "source": sources.to_numpy()}))
+
+    timeline = pd.concat(frames, ignore_index=True)
+    timeline["slot"] = timeline.index
+    timeline["slot_end"] = timeline["start"] + SLOT
+    timeline["is_now"] = timeline["start"].eq(now.floor(SLOT))
+    timeline["cursor"] = timeline["start"].mask(timeline["is_now"], now)
+    times = timeline["cursor"].dt.strftime("%a %H:%M")
+    times = times.mask(timeline["is_now"], "Now · " + times)
+    price_labels = timeline["price"].map(lambda price: f"{price:.2f} {UNIT}/kWh")
+    timeline["readout"] = times + " · " + price_labels + " · " + timeline["source"]
+
+    base = alt.Chart(timeline)
+    line = base.mark_line(interpolate="linear", strokeWidth=2.5, clip=True, color="#1B262C").encode(
+        x=alt.X("start:T", title="Time (Korea)", axis=alt.Axis(format="%a %H:%M"),
+                scale=alt.Scale(domain=[start.isoformat(), end.isoformat()], nice=False)),
+        y=alt.Y("price:Q", title=f"Price ({UNIT}/kWh)"),
+    )
+    scrubber = alt.selection_point(name="price_scrubber", fields=["slot"], on="@price_slots_marks:pointerover",
+                                   clear="pointerout", toggle=False, empty=False)
+    targets = base.mark_rect(opacity=0, clip=True, cursor="crosshair").encode(
+        x="start:T", x2="slot_end:T",
+        tooltip=[
+            alt.Tooltip("cursor:T", title="Day and time", format="%a, %b %d, %H:%M"),
+            alt.Tooltip("price:Q", title=f"Price ({UNIT}/kWh)", format=".2f"),
+        ],
+    ).properties(name="price_slots").add_params(scrubber)
+    # An empty selection displays the current slot. Otherwise it displays the hovered slot.
+    active = base.transform_filter({"or": [
+        {"param": scrubber.name, "empty": False},
+        {"and": [{"field": "is_now", "equal": True}, {"param": scrubber.name, "empty": True}]},
+    ]})
+    rule = active.mark_rule(color="#2E6E75", clip=True).encode(x="cursor:T")
+    readout = active.mark_text(align="left", baseline="top", fontWeight="bold").encode(
+        x=alt.value(8), y=alt.value(8), text="readout:N",
+    )
+    chart = alt.layer(line, rule, readout, targets)
+    if run_window:
+        shade = alt.Chart(pd.DataFrame({"start": [run_window[0]], "end": [run_window[1]]})).mark_rect(
+            opacity=0.35, color="#E8A33D", clip=True).encode(x="start:T", x2="end:T")
+        chart = shade + chart
+    return chart
+
+
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="wide")
 st.title("EnergyPilot")
-prices, method = load_forecast()
+now = current_time().floor("s")
+day = now.normalize()
+daily_forecast = st.cache_data(load_forecast, ttl=300)
+daily_actual = st.cache_data(load_actual, ttl=300)
+try:
+    prices, method = daily_forecast(day)
+except ValueError as error:
+    st.error(str(error))
+    st.stop()
 day_prices = prices  # the whole day, for moving a run outside the current form's times
-st.info(f"Replay of {DEMO_DAY:%b %d, %Y}. Price forecast: {method}, made from KPX prices before that day.")
+st.info(f"Price forecast for {day:%A, %b %d, %Y} (Korea) using {method}.")
 st.caption("KPX prices are wholesale prices, so the saving is an estimate, not a real bill.")
 
 # form on the left, result on the right (issue #39)
@@ -52,8 +118,8 @@ with form_col:
     st.caption(f"Assumed average power: {power} kW")
     earliest_time = st.time_input("Start no earlier than", time(17, 0), step=SLOT)
     deadline_time = st.time_input("Done by", time(23, 45), step=SLOT)
-    earliest = datetime.combine(DEMO_DAY, earliest_time)
-    deadline = datetime.combine(DEMO_DAY, deadline_time)
+    earliest = datetime.combine(day, earliest_time)
+    deadline = datetime.combine(day, deadline_time)
     prices = prices[prices["start"] >= earliest].reset_index(drop=True)
     quiet = None
     if st.checkbox("Use quiet hours"):
@@ -63,7 +129,8 @@ with form_col:
             st.warning("The quiet hours start and end at the same time, so they are not used.")
 
     # Streamlit reruns the whole page on every click, so the log has to live in session_state
-    st.session_state.setdefault("log", [])
+    log = st.session_state.setdefault("log", [])
+    today_runs = {i: r for i, r in enumerate(log) if r["deadline"].date() == day.date()}
     inputs = (appliance, run_minutes, earliest, deadline, quiet)
     if st.button("Plan", type="primary", use_container_width=True):
         st.session_state.planned = inputs
@@ -108,43 +175,30 @@ with result_col:
             st.success(f"Starts {start:%H:%M}, costs {cost:.0f} {UNIT}")
             text = explain(appliance, prices, start, baseline, slots, power)
             st.write(f"{text} Done before the deadline, {deadline:%a %H:%M}.")
-            real = savings(load_actual(), start, baseline, slots, power)
-            st.caption(f"Check with the real prices that day: this run would have cost {real['cost']:.0f} {UNIT}, "
-                       f"and starting at {baseline:%H:%M} {real['base_cost']:.0f} {UNIT}.")
+            actual = daily_actual(day)
+            run_slots = pd.date_range(start, periods=slots, freq=SLOT)
+            baseline_slots = pd.date_range(baseline, periods=slots, freq=SLOT)
+            if run_slots.union(baseline_slots).isin(actual["start"]).all():
+                real = savings(actual, start, baseline, slots, power)
+                st.caption(f"Check with the real prices that day: this run would have cost {real['cost']:.0f} {UNIT}, "
+                           f"and starting at {baseline:%H:%M} {real['base_cost']:.0f} {UNIT}.")
+            else:
+                st.caption("Actual KPX prices are unavailable for the full cost comparison.")
             # slots, power, deadline and quiet are kept so the run can be moved later (R7)
             run = {"#": len(st.session_state.log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
                    "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned",
                    "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet}
-            other = clash(run, st.session_state.log)
+            other = clash(run, today_runs.values())
             if other:
                 st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}. Pick other times.")
             else:
                 st.button("Accept", on_click=accept, args=(run,))
 
-# forecast line, and after Plan also the chosen run (amber) and the real prices (dashed)
-lines = prices.assign(series="Forecast price")
-if window:
-    actual = load_actual()
-    lines = pd.concat([lines, actual[actual["start"] >= earliest].assign(series="Real price")])
-series = ["Forecast price", "Real price"] if window else ["Forecast price"]
-chart = alt.Chart(lines).mark_line(interpolate="step-after", strokeWidth=2.5).encode(
-    x=alt.X("start:T", title="Time", axis=alt.Axis(format="%a %H:%M")),  # 24-hour, like "Done by"
-    y=alt.Y("price:Q", title=f"Price ({UNIT}/kWh)"),
-    color=alt.Color("series:N", title=None, legend=alt.Legend(orient="top"),
-                    scale=alt.Scale(domain=series, range=["#1B262C", "#9AA8B0"][:len(series)])),
-    strokeDash=alt.StrokeDash("series:N", legend=None,
-                              scale=alt.Scale(domain=series, range=[[1, 0], [6, 4]][:len(series)])),
-)
-if window:
-    shade = alt.Chart(pd.DataFrame({"start": [window[0]], "end": [window[1]]})).mark_rect(
-        opacity=0.35, color="#E8A33D").encode(x="start:T", x2="end:T")
-    chart = shade + chart
 st.subheader("Prices")
-st.altair_chart(chart, use_container_width=True)
+st.altair_chart(rolling_price_chart(now, day_prices, daily_forecast, daily_actual, window), use_container_width=True)
 
 st.subheader("Decision log")
-log = st.session_state.log
-active = [i for i, r in enumerate(log) if r["Status"] != "Cancelled"]
+active = [i for i, r in today_runs.items() if r["Status"] != "Cancelled"]
 if active:
     # manual override (R7): the user picks a run and cancels or moves it
     pick_col, time_col, move_col, cancel_col = st.columns([3, 2, 1, 1], vertical_alignment="bottom")
@@ -154,7 +208,7 @@ if active:
     hh, mm = map(int, log[i]["Start"].split(":"))
     new_time = time_col.time_input("Move to", time(hh, mm), step=SLOT, key=f"move_to_{log[i]['#']}")
     # check the move before the button is pressed, so the user sees the price change first
-    moved, error = move(log[i], datetime.combine(DEMO_DAY, new_time), day_prices, log)
+    moved, error = move(log[i], datetime.combine(day, new_time), day_prices, today_runs.values())
     same_time = error is None and moved["Start"] == log[i]["Start"]
     if move_col.button("Move", disabled=error is not None or same_time):
         log[i] = moved
@@ -175,6 +229,7 @@ if active:
         else:
             st.info(f"{text}, the same as now.")
 if log:
-    st.table(pd.DataFrame(log)[["#", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
+    entries = pd.DataFrame(log).assign(Date=[r["deadline"].date().isoformat() for r in log])
+    st.table(entries[["#", "Date", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
 else:
     st.caption("No accepted runs yet.")
