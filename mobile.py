@@ -11,10 +11,10 @@ import base64
 import math
 from datetime import datetime, time, timedelta
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app.chart import rolling_price_chart
 from app.db import add_device, list_devices
 from app.explanation import explain
 from app.forecast import current_time, load_actual, load_forecast
@@ -94,11 +94,42 @@ def when(ts, day):
     return f"{ts:%H:%M}" if ts.date() == day.date() else f"{ts:%a %H:%M}"
 
 
-def price_chart(window):
-    """Lucas's rolling chart (12 h back, 24 h ahead), with `window` shaded in amber."""
-    chart = rolling_price_chart(now, prices, forecast, actual, window)
-    return (chart.properties(height=200).configure_view(stroke=None)
-            .configure_axis(labelFontSize=10, titleFontSize=11).configure_text(fontSize=10))
+def bars(data, window, height, step):
+    """Simple bar chart: run `window` in amber, past bars lighter, a thin line at now.
+
+    `data` has start, price and source ("Real" or "Forecast"); hover shows the bar's numbers.
+    """
+    kind = data["start"].map(lambda t: "run" if window and window[0] <= t < window[1]
+                             else "past" if t + step <= now else "ahead")
+    data = data.assign(kind=kind, label=data["start"].dt.strftime("%a %H:%M"))
+    chart = alt.Chart(data).mark_bar(cornerRadius=2).encode(
+        x=alt.X("start:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, domain=False, ticks=False,
+                                                    labelColor=GREY, labelFontSize=10, tickCount=6)),
+        y=alt.Y("price:Q", axis=None, scale=alt.Scale(zero=True)),
+        color=alt.Color("kind:N", legend=None,
+                        scale=alt.Scale(domain=["run", "past", "ahead"], range=[AMBER, "#E3E7EA", LIGHT])),
+        tooltip=[alt.Tooltip("label:N", title="Time"), alt.Tooltip("price:Q", title=f"{UNIT}/kWh", format=".0f"),
+                 alt.Tooltip("source:N", title="Price")],
+    )
+    if data["start"].min() <= now <= data["start"].max() + step:
+        chart += alt.Chart(pd.DataFrame({"now": [now]})).mark_rule(color=DARK, strokeWidth=1.5).encode(x="now:T")
+    return chart.properties(height=height).configure_view(stroke=None)
+
+
+def rolling_bars(window):
+    """Hourly bars from 12 hours back to 24 hours ahead; real prices where they are out."""
+    slots = pd.date_range((now - timedelta(hours=12)).floor("h"), (now + timedelta(hours=24)).ceil("h"),
+                          freq=SLOT, inclusive="left")
+    days = [day - timedelta(days=1), day, day + timedelta(days=1)]
+    fc = pd.concat([forecast(d)[0] for d in days]).drop_duplicates("start").set_index("start")["price"]
+    real = pd.concat([actual(d) for d in days]).drop_duplicates("start").set_index("start")["price"]
+    real = real[real.index < now]
+    price = real.reindex(slots).combine_first(fc.reindex(slots))
+    source = pd.Series(slots.isin(real.index), index=slots).map({True: "Real", False: "Forecast"})
+    data = pd.DataFrame({"start": slots, "price": price.to_numpy(), "source": source.to_numpy()})
+    hourly = data.groupby(data["start"].dt.floor("h"), as_index=False).agg(
+        price=("price", "mean"), source=("source", lambda s: "Real" if (s == "Real").all() else "Forecast"))
+    return bars(hourly, window, 120, timedelta(hours=1))
 
 
 def pick_time(label, default, key, where=st):
@@ -142,7 +173,7 @@ if screen == "home":
         ahead = prices[prices["start"] >= now.floor(SLOT)].reset_index(drop=True)
         cheap = cheapest_start(ahead, 8, day + timedelta(days=1)) if len(ahead) >= 8 else None
         window = (cheap[0], cheap[0] + 8 * SLOT) if cheap else None
-        st.altair_chart(price_chart(window), use_container_width=True)
+        st.altair_chart(rolling_bars(window), use_container_width=True)
         if window:
             st.html(f'<div style="font-size:13px"><span style="display:inline-block;width:10px;height:10px;'
                     f'border-radius:3px;background:{AMBER};margin-right:6px"></span>Cheapest 2 hours left today: '
@@ -235,7 +266,9 @@ elif screen == "plan":
                     f'font-weight:500;color:{GREY}">– {when(end, day)}</span></div></div>'
                     f'<div style="text-align:right"><div style="font-size:20px;font-weight:700">{cost:.0f} {UNIT}</div>'
                     f'{tag}</div></div>')
-            st.altair_chart(price_chart((start, end)), use_container_width=True)
+            # the plan's window, from the start time to the deadline
+            shown = allowed[allowed["start"] < deadline].assign(source="Forecast")
+            st.altair_chart(bars(shown, (start, end), 90, SLOT), use_container_width=True)
             st.html(f'<div style="font-size:13px;line-height:1.5;color:#3D4950">{text} '
                     f'Done before the deadline, {deadline:%a %H:%M}.</div>')
             # check with the real KPX prices, when they exist for both runs

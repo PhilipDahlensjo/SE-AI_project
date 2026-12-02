@@ -4,7 +4,6 @@ Same setup as test_app.py: the clock is Nov. 16, 2026 at 10:07, the model is
 off (so the forecast is the same hour last week) and each test has its own
 database with the three demo appliances.
 """
-import json
 import math
 import sys
 from datetime import datetime, time
@@ -72,7 +71,9 @@ def test_home_shows_price_now_and_appliances():
     assert "Price now" in page and "Cheapest 2 hours left today" in page
     assert all(name in page for name in ["Washing machine", "Dryer", "Dishwasher"])
     assert any("same hour last week" in c.value for c in at.caption)
-    assert len(at.get("vega_lite_chart")) == 1  # the rolling price chart
+    charts = at.get("vega_lite_chart")
+    assert len(charts) == 1  # the price bars
+    assert "tooltip" in charts[0].proto.spec  # hover shows time and price
 
 
 def test_default_times_are_next_quarter_and_8_hours_later():
@@ -178,10 +179,3 @@ def test_add_an_appliance_on_home():
     assert "Heater" in html(at)
     assert math.isclose(db.list_devices()["Heater"][1], 1.5)
 
-
-def test_hover_still_works_when_the_run_is_shaded():
-    # with the run shaded, the hover area must keep the name the scrubber listens to
-    at = open_plan()
-    spec = json.loads(at.get("vega_lite_chart")[0].proto.spec)
-    assert "@price_slots_marks:pointerover" in json.dumps(spec)
-    assert "price_slots" in [layer.get("name") for layer in spec["layer"]]
