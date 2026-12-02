@@ -97,10 +97,10 @@ def test_real_prices_are_shown_when_they_exist():
     assert any(c.value.startswith("With the real prices: this run") for c in at.caption)
 
 
-def test_no_real_price_line_when_there_are_none():
+def test_no_real_price_line_when_there_are_none(monkeypatch):
+    # no real prices at all, so the test doesn't depend on where the KPX file ends
+    monkeypatch.setattr(forecast, "load_actual", lambda day=None: pd.DataFrame({"start": pd.to_datetime([]), "price": pd.Series(dtype=float)}))
     at = open_plan()
-    at.selectbox(key="earliest").set_value(time(23, 0))
-    at.selectbox(key="deadline").set_value(time(7, 0)).run()  # Nov. 17 is after the KPX file ends
     assert not any("real" in c.value.lower() for c in at.caption)
 
 
