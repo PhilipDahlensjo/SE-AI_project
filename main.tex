@@ -292,7 +292,7 @@ The price file \texttt{app/prices.csv} holds one day: a price in KRW/kWh for eac
 \end{pseudo}
 
 \subsection{R4: Price and usage forecast}
-Shared with our AI course project. Prices are hourly KPX wholesale prices and usage is hourly UCI household consumption, forecast separately. Each method predicts 24 h from the values before each daily cutoff in the last seven days, and we keep the one with the lowest mean absolute error (median forecast for Chronos-2).
+Our AI course evaluation uses hourly KPX wholesale prices. Each method predicts 24 h from the values before each daily cutoff in the last seven days, and we keep the one with the lowest mean absolute error (median forecast for Chronos-2).
 \begin{pseudo}
 \Procedure{Forecast}{$hist$} \Comment{hourly series, next 24 h}
 \For{$m \in \{$SameHourYesterday, SameHourLastWeek, Chronos2$\}$}
