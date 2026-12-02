@@ -274,3 +274,40 @@ def test_invalid_appliance_shows_an_error():
     click(at, "Add")
     assert "already an appliance called Dryer" in at.error[0].value
     assert at.selectbox[0].options == ["Washing machine", "Dryer", "Dishwasher"]
+
+
+def summary(at):
+    return {m.label: m.value for m in at.metric if m.label in ("Total forecast cost", "Without planning", "Total saving")}
+
+
+def test_savings_summary_adds_up_the_runs():
+    at = run_app()
+    assert summary(at) == {}  # nothing accepted yet
+    click(at, "Plan")
+    click(at, "Accept")  # washing machine 21:00, 200 KRW
+    at.selectbox[0].set_value("Dishwasher").run()
+    click(at, "Plan")
+    click(at, "Accept")
+    costs = at.table[0].value["Cost (KRW)"].tolist()
+    bases = [r["base_cost"] for r in at.session_state.log]
+    assert summary(at)["Total forecast cost"] == f"{sum(costs)} KRW"
+    assert summary(at)["Without planning"] == f"{sum(bases)} KRW"
+    assert summary(at)["Total saving"] == f"{100 * (sum(bases) - sum(costs)) / sum(bases):.0f} %"
+    assert any("estimate" in c.value for c in at.caption)
+
+
+def test_cancelled_run_leaves_the_savings_summary():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    click(at, "Cancel run")
+    assert summary(at) == {}
+
+
+def test_moved_run_counts_its_new_cost():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00, 200 KRW
+    move_to(at, (19, 0))
+    cost = at.table[0].value["Cost (KRW)"].tolist()[0]
+    assert summary(at)["Total forecast cost"] == f"{cost} KRW"
