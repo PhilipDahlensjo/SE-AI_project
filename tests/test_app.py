@@ -99,8 +99,8 @@ def test_shows_error_when_nothing_fits():
 
 def test_earlier_done_by_time_uses_the_next_day():
     at = run_app()
-    at.time_input[0].set_value(time(23, 45))
-    at.time_input[1].set_value(time(2, 0)).run()
+    at.selectbox(key="earliest").set_value(time(23, 45))
+    at.selectbox(key="deadline").set_value(time(2, 0)).run()
     click(at, "Plan")
     click(at, "Accept")
     assert at.table[0].value["Date"].tolist() == ["2026-11-17"]
