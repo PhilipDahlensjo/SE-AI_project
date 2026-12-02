@@ -1,7 +1,9 @@
 import sys
 from datetime import time
 from pathlib import Path
+from shutil import copyfile
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -9,14 +11,26 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported w
 from app import forecast
 
 
+@pytest.fixture(scope="module")
+def kpx_prices(tmp_path_factory):
+    path = tmp_path_factory.mktemp("kpx") / forecast.PRICES.name
+    copyfile(forecast.PRICES, path)
+    return path
+
+
 @pytest.fixture(autouse=True)
-def use_baseline(monkeypatch, tmp_path):
-    # so the numbers below stay the same when the Chronos-2 file is added
-    monkeypatch.setattr(forecast, "CHRONOS_FILE", tmp_path / "missing.csv")
+def use_baseline(monkeypatch, kpx_prices):
+    monkeypatch.setattr(forecast, "current_day", lambda: pd.Timestamp("2026-11-16"))
+    monkeypatch.setattr(forecast, "PRICES", kpx_prices)
+
+    def model_unavailable(*args, **kwargs):
+        raise OSError("Cannot load the model")
+
+    monkeypatch.setattr(forecast, "chronos_2", model_unavailable)
 
 
 def run_app():
-    at = AppTest.from_file("../app.py", default_timeout=30)  # first import is slow
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
     at.run()
     return at
 
@@ -30,6 +44,21 @@ def test_plans_cheapest_start_in_the_forecast():
     assert "same hour last week" in at.info[0].value
     # real prices: (121.66 + 112.32) x 0.8 = 187, and 17:00 (159.76 + 127.91) x 0.8 = 230
     assert any("cost 187 KRW" in c.value and "17:00 230 KRW" in c.value for c in at.caption)
+
+
+def test_new_day_can_plan_without_actual_prices(monkeypatch):
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+
+    monkeypatch.setattr(forecast, "current_day", lambda: pd.Timestamp("2026-12-02"))
+    at.run()
+    assert "Wednesday, Dec 02, 2026" in at.info[0].value
+    assert "Move" not in [b.label for b in at.button]
+    click(at, "Plan")
+    assert any("Actual KPX prices are unavailable" in c.value for c in at.caption)
+    click(at, "Accept")
+    assert at.table[0].value["Date"].tolist() == ["2026-11-16", "2026-12-02"]
 
 
 def test_shows_error_when_nothing_fits():

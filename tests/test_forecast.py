@@ -2,43 +2,58 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported when running pytest
 from app import forecast
 
+MONDAY = pd.Timestamp("2026-11-16")
 
-def test_baseline_is_used_without_a_chronos_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(forecast, "CHRONOS_FILE", tmp_path / "missing.csv")
+
+def test_forecast_uses_the_latest_matching_weekday(monkeypatch):
+    day = pd.Timestamp("2026-12-02")
+    monkeypatch.setattr(forecast, "current_day", lambda: day)
+
+    def model_unavailable(*args, **kwargs):
+        raise OSError("Cannot load the model")
+
+    monkeypatch.setattr(forecast, "chronos_2", model_unavailable)
     prices, method = forecast.load_forecast()
-    assert method == "same hour last week"
+    assert method == "same weekday (Nov 11, 2026)"
     assert list(prices.columns) == ["start", "price"]
-    assert len(prices) == 96
-    # 10:00 on Nov. 9 was 174.95
-    assert prices.loc[prices["start"] == "2026-11-16 10:15", "price"].item() == pytest.approx(174.95)
+    assert prices["start"].tolist() == list(pd.date_range(day, periods=96, freq="15min"))
+    assert prices["price"].tolist() == forecast.load_actual("2026-11-11")["price"].tolist()
 
 
-def test_forecast_cannot_see_the_demo_day(monkeypatch, tmp_path):
-    monkeypatch.setattr(forecast, "CHRONOS_FILE", tmp_path / "missing.csv")
-    before, _ = forecast.load_forecast()
+def test_forecast_cannot_see_the_target_day(monkeypatch, tmp_path):
     cheat = forecast.load_hourly_prices()
-    cheat.loc[cheat["start"] >= forecast.DEMO_DAY, "price"] = -999
-    monkeypatch.setattr(forecast, "load_hourly_prices", lambda: cheat)
-    after, _ = forecast.load_forecast()
+    monkeypatch.setattr(forecast, "PRICES", tmp_path / "prices_15min.csv")
+    monkeypatch.setattr(forecast, "load_hourly_prices", lambda path: cheat)
+
+    def predict(history, day, *, allow_gap):
+        assert allow_gap
+        assert history["start"].lt(day).all()
+        return history.tail(24).assign(start=pd.date_range(day, periods=24, freq="h"))
+
+    monkeypatch.setattr(forecast, "chronos_2", predict)
+    before, method = forecast.load_forecast(MONDAY)
+    assert method == "Chronos-2 (KPX history through Nov 15, 2026)"
+    cheat.loc[cheat["start"] >= MONDAY, "price"] = -999
+    after, _ = forecast.load_forecast(MONDAY)
     pd.testing.assert_frame_equal(before, after)
 
 
 def test_chronos_file_is_used_when_it_exists(monkeypatch, tmp_path):
-    path = tmp_path / "f.csv"
-    starts = pd.date_range(forecast.DEMO_DAY, periods=96, freq="15min")
+    path = tmp_path / f"forecast_{MONDAY:%Y-%m-%d}.csv"
+    starts = pd.date_range(MONDAY, periods=96, freq="15min")
     pd.DataFrame({"start": starts, "price": 50.0}).to_csv(path, index=False)
-    monkeypatch.setattr(forecast, "CHRONOS_FILE", path)
-    prices, method = forecast.load_forecast()
+    monkeypatch.setattr(forecast, "PRICES", tmp_path / "prices_15min.csv")
+    prices, method = forecast.load_forecast(MONDAY)
     assert method == "Chronos-2"
     assert prices["start"].tolist() == list(starts)
 
 
-def test_actual_prices_are_the_demo_day():
-    actual = forecast.load_actual()
+def test_actual_prices_are_for_the_requested_day():
+    actual = forecast.load_actual(MONDAY)
     assert len(actual) == 96
-    assert actual["start"].dt.normalize().eq(forecast.DEMO_DAY).all()
+    assert actual["start"].dt.normalize().eq(MONDAY).all()
+    assert forecast.load_actual("2026-12-02").empty
