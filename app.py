@@ -25,12 +25,19 @@ from app.scheduler import cheapest_start, touches_quiet
 SLOT = timedelta(minutes=15)
 UNIT = "KRW"
 TYPES = ["Washing machine", "Dryer", "Dishwasher", "Climate", "Other"]
+# every 15 minutes, for the time lists below
+TIMES = [time(h, m) for h in range(24) for m in (0, 15, 30, 45)]
 
 
 def accept(run):
     """Save the run in the log and take away the proposal."""
     st.session_state.log.append(run)
     st.session_state.planned = None
+
+
+def pick_time(label, default, key, where=st):
+    """A list of times instead of st.time_input, which looks different in each Streamlit version."""
+    return where.selectbox(label, TIMES, index=TIMES.index(default), format_func=lambda t: f"{t:%H:%M}", key=key)
 
 
 def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_window):
@@ -92,6 +99,17 @@ def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_windo
 
 
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="wide")
+# the lists are picked with a click, so show a hand instead of the text cursor, and let the
+# arrow button cover the whole box, so a second click anywhere closes the list again
+st.html("""<style>
+[data-testid='stSelectbox'] :is(input, button) {cursor: pointer; caret-color: transparent;}
+[data-testid='stSelectbox'] [role='group'] {position: relative;}
+[data-testid='stSelectbox'] input {pointer-events: none;}
+[data-testid='stSelectbox'] button[aria-haspopup='listbox'] {
+  position: absolute; inset: 0; width: 100%; display: flex; justify-content: flex-end;
+  align-items: center; padding-right: 0.5rem; background: transparent; border: none;
+}
+</style>""")
 st.title("EnergyPilot")
 now = current_time().floor("s")
 day = now.normalize()
@@ -116,8 +134,8 @@ with form_col:
     default_minutes, power = appliances[appliance]
     run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15)
     st.caption(f"Assumed average power: {power} kW")
-    earliest_time = st.time_input("Start no earlier than", time(17, 0), step=SLOT)
-    deadline_time = st.time_input("Done by", time(23, 45), step=SLOT)
+    earliest_time = pick_time("Start no earlier than", time(17, 0), "earliest")
+    deadline_time = pick_time("Done by", time(23, 45), "deadline")
     earliest = datetime.combine(day, earliest_time)
     deadline = datetime.combine(day, deadline_time)
     tomorrow = day + timedelta(days=1)
@@ -128,8 +146,8 @@ with form_col:
     prices = prices[prices["start"] >= earliest].reset_index(drop=True)
     quiet = None
     if st.checkbox("Use quiet hours"):
-        quiet = (st.time_input("Quiet from", time(22, 0), step=SLOT),
-                 st.time_input("Quiet until", time(6, 0), step=SLOT))
+        quiet = (pick_time("Quiet from", time(22, 0), "quiet_from"),
+                 pick_time("Quiet until", time(6, 0), "quiet_until"))
         if quiet[0] == quiet[1]:
             st.warning("The quiet hours start and end at the same time, so they are not used.")
 
@@ -213,7 +231,7 @@ if active:
                            format_func=lambda i: f"#{log[i]['#']} {log[i]['Appliance']} {log[i]['Start']}–{log[i]['End']}")
     # one key per run, so the time starts at that run's start when another run is picked
     hh, mm = map(int, log[i]["Start"].split(":"))
-    new_time = time_col.time_input("Move to", time(hh, mm), step=SLOT, key=f"move_to_{log[i]['#']}")
+    new_time = pick_time("Move to", time(hh, mm), f"move_to_{log[i]['#']}", time_col)
     # check the move before the button is pressed, so the user sees the price change first
     run_deadline = log[i]["deadline"]
     move_prices = day_prices
