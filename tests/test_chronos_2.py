@@ -36,3 +36,25 @@ def test_chronos_rejects_stale_history():
     prices = pd.DataFrame({"start": hours[:3], "price": [8, 9, 10]})
     with pytest.raises(ValueError, match="one hour before the cutoff"):
         chronos_2.chronos_2(prices, hours[-1] + pd.Timedelta(hours=1))
+
+
+def test_chronos_forecasts_across_a_multiweek_gap(monkeypatch):
+    history_hours = pd.date_range("2026-11-14", periods=72, freq="h")
+    forecast_hours = pd.date_range("2026-11-17", periods=384, freq="h")
+    history = pd.DataFrame({"start": history_hours, "price": 100})
+    pipeline = Mock()
+    pipeline.predict_df.return_value = pd.DataFrame({"start": forecast_hours, "0.5": range(384)})
+    monkeypatch.setattr(chronos_2, "_load_pipeline", lambda: pipeline)
+
+    result = chronos_2.chronos_2(history, "2026-12-02", allow_gap=True)
+
+    assert pipeline.predict_df.call_args.kwargs["prediction_length"] == 384
+    assert result["start"].tolist() == forecast_hours[-24:].tolist()
+    assert result["price"].tolist() == list(range(360, 384))
+
+
+def test_chronos_rejects_a_day_beyond_the_model_horizon():
+    hours = pd.date_range("2026-11-16", periods=24, freq="h")
+    history = pd.DataFrame({"start": hours, "price": 100})
+    with pytest.raises(ValueError, match="beyond the 1024-hour Chronos-2 horizon"):
+        chronos_2.chronos_2(history, "2027-01-06", allow_gap=True)
