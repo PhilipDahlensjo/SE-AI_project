@@ -73,6 +73,10 @@ def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_windo
                                    clear="pointerout", toggle=False, empty=False)
     targets = base.mark_rect(opacity=0, clip=True, cursor="crosshair").encode(
         x="start:T", x2="slot_end:T",
+        tooltip=[
+            alt.Tooltip("cursor:T", title="Day and time", format="%a, %b %d, %H:%M"),
+            alt.Tooltip("price:Q", title=f"Price ({UNIT}/kWh)", format=".2f"),
+        ],
     ).properties(name="price_slots").add_params(scrubber)
     # An empty selection displays the current slot. Otherwise it displays the hovered slot.
     active = base.transform_filter({"or": [

@@ -74,6 +74,8 @@ def test_chart_spans_the_rolling_window_and_resets_the_scrubber():
     ]
     assert spec["params"][0]["select"]["on"] == "@price_slots_marks:pointerover"
     assert spec["params"][0]["select"]["clear"] == "pointerout"
+    tooltip = spec["layer"][-1]["encoding"]["tooltip"]
+    assert [field["field"] for field in tooltip] == ["cursor", "price"]
     assert spec["layer"][1]["transform"][0]["filter"]["or"][1]["and"][0] == {"field": "is_now", "equal": True}
     dataset = next(dataset for dataset in proto.datasets if dataset.name == spec["data"]["name"])
     timeline = pa.ipc.open_stream(dataset.data.data).read_all().to_pandas()
