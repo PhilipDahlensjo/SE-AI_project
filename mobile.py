@@ -194,20 +194,27 @@ elif screen == "plan":
     with st.container(key="card_form"):
         run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15, key=f"minutes_{appliance}")
         a, b = st.columns(2)
-        earliest_time = pick_time("Start no earlier than", time(17, 0), "earliest", a)
-        deadline_time = pick_time("Done by", time(23, 45), "deadline", b)
+        # start at the next quarter, done 8 hours later
+        next_slot = now.ceil(SLOT)
+        earliest_time = pick_time("Start no earlier than", next_slot.time(), "earliest", a)
+        deadline_time = pick_time("Done by", (next_slot + timedelta(hours=8)).time(), "deadline", b)
         quiet = None
         if st.toggle("Quiet hours"):
             a, b = st.columns(2)
             quiet = (pick_time("From", time(22, 0), "quiet_from", a), pick_time("Until", time(6, 0), "quiet_until", b))
         earliest = datetime.combine(day, earliest_time)
-        deadline = datetime.combine(day, deadline_time)
+        # a start time that has already passed means tomorrow
+        if earliest < next_slot:
+            earliest += timedelta(days=1)
+        deadline = datetime.combine(earliest.date(), deadline_time)
         # a Done by time that is not after the start means the next day, like 23:00 to 07:00
         if deadline <= earliest:
             deadline += timedelta(days=1)
-            st.caption(f"Done by {deadline:%A %H:%M} (next day).")
+        if earliest.date() > day.date() or deadline.date() > day.date():
+            st.caption(f"From {when(earliest, day)}, done by {deadline:%A %H:%M}.")
 
-    allowed = two_days[two_days["start"] >= earliest].reset_index(drop=True)
+    # never a start that has already passed, even if an earlier time is picked
+    allowed = two_days[(two_days["start"] >= earliest) & (two_days["start"] >= next_slot)].reset_index(drop=True)
     slots = math.ceil(run_minutes / 15)
     result = cheapest_start(allowed, slots, deadline, quiet)
     if result is None:
