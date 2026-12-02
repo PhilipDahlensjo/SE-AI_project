@@ -3,7 +3,8 @@
 Pick an appliance, a run time, the earliest start and a deadline, press Plan, and see the cheapest
 start time in the price chart with a short explanation. Press Accept to save the
 run in the decision log (issue #26, R5 and R6). Runs in the log can be cancelled
-or moved by the user (issue #29, R7).
+or moved by the user (issue #29, R7). Appliances are saved in SQLite, and the user
+can add new ones (issue #44, R1).
 
 Run: streamlit run app.py
 """
@@ -14,6 +15,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from app.db import add_device, list_devices
 from app.explanation import explain
 from app.forecast import DEMO_DAY, load_actual, load_forecast
 from app.override import cancel, clash, move
@@ -22,13 +24,7 @@ from app.scheduler import cheapest_start, touches_quiet
 
 SLOT = timedelta(minutes=15)
 UNIT = "KRW"
-
-# Default run time (minutes) and assumed average power (kW) per appliance.
-APPLIANCES = {
-    "Washing machine": (120, 0.8),
-    "Dryer": (90, 2.0),
-    "Dishwasher": (150, 1.0),
-}
+TYPES = ["Washing machine", "Dryer", "Dishwasher", "Climate", "Other"]
 
 
 def accept(run):
@@ -48,8 +44,10 @@ st.caption("KPX prices are wholesale prices, so the saving is an estimate, not a
 form_col, result_col = st.columns([1, 2], gap="large")
 with form_col:
     st.subheader("Your intent")
-    appliance = st.selectbox("Appliance", list(APPLIANCES))
-    default_minutes, power = APPLIANCES[appliance]
+    # default run time (minutes) and assumed average power (kW) per appliance
+    appliances = list_devices()
+    appliance = st.selectbox("Appliance", list(appliances))
+    default_minutes, power = appliances[appliance]
     run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15)
     st.caption(f"Assumed average power: {power} kW")
     earliest_time = st.time_input("Start no earlier than", time(17, 0), step=SLOT)
@@ -69,6 +67,20 @@ with form_col:
     inputs = (appliance, run_minutes, earliest, deadline, quiet)
     if st.button("Plan", type="primary", use_container_width=True):
         st.session_state.planned = inputs
+
+    # below the Plan button, so the widgets above keep their place on the page (R1)
+    with st.expander("Add appliance"):
+        with st.form("add_appliance", clear_on_submit=True):
+            new_name = st.text_input("Name")
+            new_type = st.selectbox("Type", TYPES)
+            new_power = st.number_input("Power (W)", 1, 10000, 1000, step=100)
+            new_cycle = st.number_input("Cycle (minutes)", 15, 600, 60, step=15)
+            if st.form_submit_button("Add"):
+                try:
+                    add_device(new_name, new_type, new_power, new_cycle)
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
 
 window = None
 with result_col:

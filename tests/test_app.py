@@ -6,13 +6,15 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported when running pytest
-from app import forecast
+from app import db, forecast
 
 
 @pytest.fixture(autouse=True)
 def use_baseline(monkeypatch, tmp_path):
     # so the numbers below stay the same when the Chronos-2 file is added
     monkeypatch.setattr(forecast, "CHRONOS_FILE", tmp_path / "missing.csv")
+    # a new database with only the three demo appliances, not the real file
+    monkeypatch.setattr(db, "DB_FILE", tmp_path / "test.db")
 
 
 def run_app():
@@ -93,7 +95,7 @@ def test_old_proposal_disappears_when_the_form_changes():
     click(at, "Plan")
     at.time_input[1].set_value(time(22, 0)).run()
     assert len(at.success) == 0
-    assert [b.label for b in at.button] == ["Plan"]
+    assert "Accept" not in [b.label for b in at.button]
 
 
 def test_same_appliance_cannot_overlap():
@@ -186,3 +188,23 @@ def test_cancelled_run_does_not_block_a_new_plan():
     assert len(at.warning) == 0
     click(at, "Accept")
     assert at.table[0].value["Status"].tolist() == ["Cancelled", "Planned"]
+
+
+def test_user_can_add_an_appliance():
+    at = run_app()
+    at.text_input[0].set_value("Heater")
+    at.selectbox[1].set_value("Climate")
+    at.number_input[1].set_value(1500)  # power (W); [0] is the run time above
+    click(at, "Add")
+    assert "Heater" in at.selectbox[0].options
+    at.selectbox[0].set_value("Heater").run()
+    assert at.number_input[0].value == 60  # the run time comes from the new appliance's cycle
+    assert "Assumed average power: 1.5 kW" in [c.value for c in at.caption]
+
+
+def test_invalid_appliance_shows_an_error():
+    at = run_app()
+    at.text_input[0].set_value("Dryer")  # already exists
+    click(at, "Add")
+    assert "already an appliance called Dryer" in at.error[0].value
+    assert at.selectbox[0].options == ["Washing machine", "Dryer", "Dishwasher"]
