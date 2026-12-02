@@ -5,3 +5,9 @@
 # ai/data/kpx/prices_15min.csv is committed so everyone uses the same prices.
 ai/data/uci/
 ai/data/kpx/*.xlsx
+
+# Python cache
+__pycache__/
+
+# Local SQLite database (R1), each member has their own
+energypilot.db
