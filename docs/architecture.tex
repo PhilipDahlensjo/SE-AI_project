@@ -1,0 +1,71 @@
+% EnergyPilot architecture, drawn from the code on main (Dec. 2, 2026). Build: pdflatex architecture.tex
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\definecolor{ink}{HTML}{1B262C}
+\definecolor{amber}{HTML}{E8A33D}
+\definecolor{soft}{HTML}{EEF2F4}
+\newcommand{\mod}[4]{\textbf{#1}\hfill{\color{amber!70!black}\textbf{#2}}\\[1pt]{\scriptsize #3}\\[2pt]{\ttfamily\scriptsize #4}}
+\begin{document}
+\begin{tikzpicture}[font=\sffamily\footnotesize, color=ink, >={Stealth[length=2mm]},
+  box/.style={draw=ink, fill=white, rounded corners=2pt, align=left, inner sep=4pt, text width=#1, minimum height=17mm},
+  box/.default=2.6cm,
+  ext/.style={draw=ink, fill=soft, align=center, inner sep=4pt, text width=#1, minimum height=9mm},
+  ext/.default=2.6cm,
+  file/.style={draw=ink, fill=white, align=center, inner sep=4pt, text width=#1, minimum height=9mm, double, double distance=1pt},
+  file/.default=2.6cm,
+  use/.style={->, thick},
+  lab/.style={font=\sffamily\scriptsize, fill=white, inner sep=1pt}]
+% ---- user and page
+\node[ext=4cm] (res) at (9.27,4.6) {\textbf{Resident}\\web browser};
+\node[box=17.9cm, minimum height=14mm] (app) at (9.27,2.6) {\textbf{app.py}\hfill{\color{amber!70!black}\textbf{R1 R2 R3 R4 R5 R6 R7 R8}}\\[1pt]
+ {\scriptsize Streamlit page: add an appliance, intent form (appliance, run time, earliest start, deadline, quiet hours), proposal with Accept, rolling price chart (Altair), decision log with Move and Cancel. Accepted runs are kept in \texttt{st.session\_state}.}\\[2pt]
+ {\ttfamily\scriptsize accept(run), rolling\_price\_chart(...)}};
+\draw[use, <->] (res) -- node[lab, right=2pt]{intent, Accept, Move, Cancel / proposal, chart, log} (app);
+% ---- app/ modules (row 1)
+\node[box, minimum height=22mm] (db)  at (1.4,0)  {\mod{db.py}{R1}{Saves and lists appliances in SQLite.}{add\_device()\\list\_devices()}};
+\node[box, minimum height=22mm] (sch) at (4.55,0) {\mod{scheduler.py}{R5}{Cheapest start that ends by the deadline, outside quiet hours.}{cheapest\_start()\\touches\_quiet()}};
+\node[box, minimum height=22mm] (ovr) at (7.7,0)  {\mod{override.py}{R7}{Cancel or move a run, with the same checks.}{clash(), cancel()\\move()}};
+\node[box, minimum height=22mm] (rep) at (10.85,0) {\mod{report.py}{R8}{Cost of a run and saving vs. the earliest start.}{run\_cost()\\savings()}};
+\node[box, minimum height=22mm] (exp) at (14.0,0) {\mod{explanation.py}{R6}{Reason in plain words, numbers from the scheduler.}{explain()}};
+\node[box, minimum height=22mm] (fc)  at (17.15,0){\mod{forecast.py}{R3 R4}{Today's price forecast and the observed KPX prices.}{current\_time()\\load\_forecast()\\load\_actual()}};
+\foreach \n in {db,sch,ovr,rep,exp,fc} \draw[use] (app.south -| \n.north) -- (\n.north);
+\draw[use] (ovr) -- (sch);
+\draw[use] (ovr) -- (rep);
+\draw[use] (exp) -- (rep);
+% ---- row 2
+\node[file] (sqlite) at (1.4,-3.3) {\textbf{energypilot.db}\\SQLite file};
+\draw[use] (db) -- (sqlite);
+\node[box, dashed] (pr) at (4.55,-3.3) {\mod{app/prices.py}{R3}{Made-up price day. Tests only, not used by the page.}{load\_prices()}};
+\node[ext] (model) at (10.85,-3.3) {\textbf{Chronos-2 model}\\pretrained\\(Hugging Face)};
+\node[box] (chr) at (14.0,-3.3) {\mod{chronos\_2.py}{R4}{Forecast of the next 24 hourly prices.}{chronos\_2()}};
+\node[box=2.75cm] (bas) at (17.15,-3.3){\mod{baseline.py}{R4}{KPX history, seasonal baselines, backtests.}{load\_hourly\_prices()\\same\_hour\_last\_week()\\to\_15min()}};
+\draw[use] (fc) -- (bas);
+\draw[use] (fc.south west) -- (chr.north east);
+\draw[use] (chr) -- (bas);
+\draw[use] (chr) -- (model);
+% ---- row 3
+\node[ext] (kpx) at (10.85,-6.0) {\textbf{KPX / EPSIS}\\hourly SMP (Excel)};
+\node[box, minimum height=12mm] (conv) at (14.0,-6.0) {\mod{convert\_kpx.py}{R4}{KPX Excel export to a 15-min price file.}{read\_sheet()}};
+\node[file=2.75cm] (csv) at (17.15,-6.0) {\textbf{ai/data/kpx/}\\prices\_15min.csv\\forecast\_\textit{date}.csv};
+\draw[use] (kpx) -- (conv);
+\draw[use] (conv) -- (csv);
+\draw[use] (bas) -- (csv);
+\draw[use] (fc.east) -- ++(0.45,0) |- (csv.east);
+% ---- groups
+\begin{scope}[on background layer]
+\node[draw=ink!40, fill=soft!45, rounded corners=4pt, inner sep=5pt, fit=(db)(fc),
+      label={[anchor=north west, font=\sffamily\scriptsize\bfseries, yshift=-1pt]south west:app/ \,--\, EnergyPilot system (CSE406)}] {};
+\node[draw=amber, fill=amber!8, rounded corners=4pt, inner sep=5pt, fit=(model)(chr)(bas)(conv)(csv)(kpx),
+      label={[anchor=north east, font=\sffamily\scriptsize\bfseries, color=amber!60!black, yshift=-1pt]south east:ai/ \,--\, forecasting (also ITE351)}] {};
+\end{scope}
+% ---- legend
+\node[anchor=north west, align=left, font=\sffamily\scriptsize] at (-0.1,-5.0) {%
+ \tikz\draw[use](0,0)--(0.6,0); uses / calls\\[2pt]
+ \tikz\node[draw=ink,double,double distance=1pt,minimum width=6mm,minimum height=3mm]{}; file on disk\\[2pt]
+ \tikz\node[draw=ink,fill=soft,minimum width=6mm,minimum height=3mm]{}; outside our code\\[2pt]
+ \tikz\node[draw=ink,dashed,minimum width=6mm,minimum height=3mm]{}; in the repo, not used by the page\\[2pt]
+ {\color{amber!70!black}\textbf{R1--R9}}: requirements in document B};
+\end{tikzpicture}
+\end{document}
