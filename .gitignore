@@ -4,3 +4,5 @@
 # Downloaded raw datasets (each member downloads them).
 # ai/data/kpx/prices_15min.csv is committed so everyone uses the same prices.
 ai/data/kpx/*.xlsx
+
+__pycache__

@@ -22,6 +22,7 @@
 | Philip Dahlensjö | Hanyang University | philip.dahlensjo@gmail.com |
 | Jasmin Hansson | Hanyang University | jassehansson2014@gmail.com |
 | Lucas Roy-Picard | Hanyang University | lucas.roy-picard.1@ens.etsmtl.ca |
+| Emil Ljungdell | Hanyang University | emil.ljundell@gmail.com |
 
 ## I. Introduction
 
