@@ -252,23 +252,33 @@ elif screen == "plan":
             quiet = (pick_time("From", time(22, 0), "quiet_from", a), pick_time("Until", time(6, 0), "quiet_until", b))
             if quiet[0] == quiet[1]:
                 st.warning("The quiet hours start and end at the same time, so they are not used.")
-        earliest = datetime.combine(day, earliest_time)
-        # a start time that has already passed means tomorrow
-        if earliest < next_slot:
-            earliest += timedelta(days=1)
-        deadline = datetime.combine(earliest.date(), deadline_time)
-        # a Done by time that is not after the start means the next day, like 23:00 to 07:00
-        if deadline <= earliest:
+        # Done by is the next time the clock shows that time, like "laundry done by 07:00"
+        deadline = datetime.combine(day, deadline_time)
+        if deadline <= next_slot:
             deadline += timedelta(days=1)
-        if earliest.date() > day.date() or deadline.date() > day.date():
+        # the start is the last time with that clock time before the deadline, but never in the past
+        earliest = datetime.combine(deadline.date(), earliest_time)
+        if earliest >= deadline:
+            earliest -= timedelta(days=1)
+        if earliest < next_slot:
+            st.caption(f"{earliest_time:%H:%M} has passed, so it can start from {when(next_slot, day)}.")
+            earliest = next_slot
+        if deadline.date() > day.date():
             st.caption(f"From {when(earliest, day)}, done by {deadline:%A %H:%M}.")
 
-    # never a start that has already passed, even if an earlier time is picked
-    allowed = two_days[(two_days["start"] >= earliest) & (two_days["start"] >= next_slot)].reset_index(drop=True)
+    allowed = two_days[two_days["start"] >= earliest].reset_index(drop=True)
     slots = math.ceil(run_minutes / 15)
     result = cheapest_start(allowed, slots, deadline, quiet)
     if result is None:
-        st.error("Nothing fits. Pick a later Done by time, a shorter run or fewer quiet hours.")
+        # say why: the window is too short, or the quiet hours take too much of it
+        free = (deadline - earliest) // SLOT
+        if quiet:
+            free = sum(not touches_quiet(earliest + k * SLOT, 1, quiet) for k in range(free))
+        why = (f"Between {when(earliest, day)} and {when(deadline, day)} there "
+               f"{'are' if free != 1 else 'is'} {free * 15} free minutes")
+        why += f" outside your quiet hours ({quiet[0]:%H:%M}–{quiet[1]:%H:%M})" if quiet else ""
+        st.error(f"Nothing fits. {why}, and the {appliance.lower()} needs {run_minutes} in a row. "
+                 f"Pick a later Done by time{', turn off quiet hours' if quiet else ''} or a shorter run.")
     else:
         start, cost_1kw = result
         end = start + slots * SLOT

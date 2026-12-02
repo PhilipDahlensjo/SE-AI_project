@@ -113,17 +113,42 @@ def test_done_by_before_start_means_the_next_day():
     assert log[0]["deadline"] == datetime(2026, 11, 17, 7, 0)
 
 
-def test_start_time_that_has_passed_means_tomorrow():
+def test_start_time_that_has_passed_starts_from_now():
     at = open_plan()
     at.selectbox(key="earliest").set_value(time(9, 0)).run()  # it is 10:07
-    assert any(c.value.startswith("From Tue 09:00") for c in at.caption)
+    assert "09:00 has passed, so it can start from 10:15." in [c.value for c in at.caption]
+    assert not at.error
+
+
+def dryer_overnight(monkeypatch, quiet=False):
+    # the case Filip found: just after 22:45, a 2 hour dryer run from 22:45, done by 06:15
+    monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-11-16 22:46"))
+    at = open_plan("Dryer")
+    at.number_input(key="minutes_Dryer").set_value(120)
+    at.selectbox(key="earliest").set_value(time(22, 45))
+    at.selectbox(key="deadline").set_value(time(6, 15)).run()
+    if quiet:
+        at.toggle[0].set_value(True).run()  # 22:00-06:00
+    return at
+
+
+def test_start_just_passed_still_plans_for_tonight(monkeypatch):
+    at = dryer_overnight(monkeypatch)
+    assert not at.error
+    assert "From 23:00, done by Tuesday 06:15." in [c.value for c in at.caption]
 
 
 def test_nothing_fits_shows_an_error():
     at = open_plan()
     at.number_input(key="minutes_Washing machine").set_value(600).run()  # 10 hours in an 8 hour window
     assert len(at.error) == 1
+    assert "480 free minutes" in at.error[0].value and "needs 600 in a row" in at.error[0].value
     assert "Accept plan" not in [b.label for b in at.button]
+
+
+def test_nothing_fits_names_the_quiet_hours(monkeypatch):
+    at = dryer_overnight(monkeypatch, quiet=True)
+    assert "15 free minutes outside your quiet hours (22:00–06:00)" in at.error[0].value
 
 
 def test_quiet_hours_with_the_same_start_and_end_warn():
