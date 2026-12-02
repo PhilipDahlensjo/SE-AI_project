@@ -19,7 +19,7 @@ from app.db import add_device, delete_device, list_devices, list_runs, save_run
 from app.explanation import explain
 from app.forecast import current_time, load_actual, load_forecast
 from app.override import cancel, clash, move
-from app.report import savings
+from app.report import savings, total_savings
 from app.scheduler import cheapest_start, touches_quiet
 
 SLOT = timedelta(minutes=15)
@@ -228,7 +228,8 @@ with result_col:
             # slots, power, deadline and quiet are kept so the run can be moved later (R7)
             run = {"#": len(log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
                    "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned",
-                   "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet}
+                   "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet,
+                   "base_cost": round(forecast["base_cost"])}  # for the savings summary (R8)
             other = clash(run, today_runs.values())
             if other:
                 st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}. Pick other times.")
@@ -279,5 +280,15 @@ if active:
 if log:
     entries = pd.DataFrame(log).assign(Date=[r["deadline"].date().isoformat() for r in log])
     st.table(entries[["#", "Date", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
+    # savings summary over the runs that are still planned (issue #31, R8)
+    kept = [{"cost": r[f"Cost ({UNIT})"], "base_cost": r["base_cost"]} for r in log if r["Status"] != "Cancelled"]
+    if kept:
+        total = total_savings(kept)
+        total_m, base_m, saving_m = st.columns(3)
+        total_m.metric("Total forecast cost", f"{total['cost']} {UNIT}")
+        base_m.metric("Without planning", f"{total['base_cost']} {UNIT}")
+        saving_m.metric("Total saving", f"{total['saving_pct']:.0f} %")
+        st.caption("Without planning = each run started at its earliest allowed time. "
+                   "KPX prices are wholesale prices, so this is an estimate, not a real bill.")
 else:
     st.caption("No accepted runs yet.")

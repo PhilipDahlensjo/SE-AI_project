@@ -68,7 +68,7 @@ def test_last_appliance_cannot_be_removed():
 def make_run(n=1, status="Planned", quiet=None):
     return {"#": n, "Appliance": "Dryer", "Start": "21:00", "End": "22:30", "Cost (KRW)": 300,
             "Why": "agent text", "Status": status, "Manual": "No", "slots": 6, "power": 2.0,
-            "deadline": datetime(2026, 11, 16, 23, 45), "quiet": quiet}
+            "deadline": datetime(2026, 11, 16, 23, 45), "quiet": quiet, "base_cost": 400}
 
 
 def test_new_database_has_no_runs():
