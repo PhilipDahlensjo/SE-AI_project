@@ -1,6 +1,7 @@
 """Rolling price chart: 12 hours back to 24 hours ahead (Lucas, PR #46).
 
-Moved out of app.py unchanged, so the phone version (mobile.py) can use it too.
+Copied from app.py so the phone version (mobile.py) can use it too. One fix: the shaded
+run window is in the same layer, so the hover still works when a run is shown.
 """
 from datetime import timedelta
 
@@ -61,10 +62,12 @@ def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_windo
     readout = active.mark_text(align="left", baseline="top", fontWeight="bold").encode(
         x=alt.value(8), y=alt.value(8), text="readout:N",
     )
-    chart = alt.layer(line, rule, readout, targets)
+    layers = [line, rule, readout, targets]
     if run_window:
         shade = alt.Chart(pd.DataFrame({"start": [run_window[0]], "end": [run_window[1]]})).mark_rect(
             opacity=0.35, color="#E8A33D", clip=True).encode(x="start:T", x2="end:T")
-        chart = shade + chart
-    return chart
+        # one flat layer: `shade + chart` nests the layers, Altair then renames "price_slots"
+        # and the hover no longer finds it, so the line stays at "now"
+        layers.insert(0, shade)
+    return alt.layer(*layers)
 
