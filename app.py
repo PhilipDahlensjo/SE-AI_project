@@ -3,8 +3,8 @@
 Pick an appliance, a run time, the earliest start and a deadline, press Plan, and see the cheapest
 start time in the price chart with a short explanation. Press Accept to save the
 run in the decision log (issue #26, R5 and R6). Runs in the log can be cancelled
-or moved by the user (issue #29, R7). Appliances are saved in SQLite, and the user
-can add new ones (issue #44, R1).
+or moved by the user (issue #29, R7). Appliances and accepted runs are saved in SQLite,
+so they are still there after a reload, and the user can add and remove appliances (issue #44, R1, R6).
 
 Run: streamlit run app.py
 """
@@ -15,7 +15,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app.db import add_device, list_devices
+from app.db import add_device, delete_device, list_devices, list_runs, save_run
 from app.explanation import explain
 from app.forecast import current_time, load_actual, load_forecast
 from app.override import cancel, clash, move
@@ -31,7 +31,7 @@ TIMES = [time(h, m) for h in range(24) for m in (0, 15, 30, 45)]
 
 def accept(run):
     """Save the run in the log and take away the proposal."""
-    st.session_state.log.append(run)
+    save_run(run)
     st.session_state.planned = None
 
 
@@ -151,8 +151,8 @@ with form_col:
         if quiet[0] == quiet[1]:
             st.warning("The quiet hours start and end at the same time, so they are not used.")
 
-    # Streamlit reruns the whole page on every click, so the log has to live in session_state
-    log = st.session_state.setdefault("log", [])
+    # the decision log is read from the database on every rerun, so it survives a reload (R6)
+    log = list_runs()
     today_runs = {i: r for i, r in enumerate(log) if day.date() <= r["deadline"].date() <= tomorrow.date()}
     inputs = (appliance, run_minutes, earliest, deadline, quiet)
     if st.button("Plan", type="primary", use_container_width=True):
@@ -171,6 +171,22 @@ with form_col:
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
+
+    # a removed appliance can't run, so its runs in the log are cancelled (they stay in the log as history)
+    with st.expander("Remove appliance"):
+        remove_name = st.selectbox("Appliance to remove", list(appliances), key="remove_name")
+        planned = [i for i, r in enumerate(log) if r["Appliance"] == remove_name and r["Status"] != "Cancelled"]
+        if planned:
+            st.caption(f"This also cancels {len(planned)} planned run{'s' if len(planned) > 1 else ''} "
+                       f"of {remove_name} in the decision log.")
+        if st.button("Remove"):
+            try:
+                delete_device(remove_name)
+                for i in planned:
+                    save_run(cancel(log[i], f"Cancelled: {remove_name} was removed."))
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
 
 window = None
 with result_col:
@@ -210,7 +226,7 @@ with result_col:
             else:
                 st.caption("Actual KPX prices are unavailable for the full cost comparison.")
             # slots, power, deadline and quiet are kept so the run can be moved later (R7)
-            run = {"#": len(st.session_state.log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
+            run = {"#": len(log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
                    "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned",
                    "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet,
                    "base_cost": round(forecast["base_cost"])}  # for the savings summary (R8)
@@ -244,10 +260,10 @@ if active:
     moved, error = move(log[i], datetime.combine(move_day, new_time), move_prices, today_runs.values())
     same_time = error is None and moved["Start"] == log[i]["Start"]
     if move_col.button("Move", disabled=error is not None or same_time):
-        log[i] = moved
+        save_run(moved)
         st.rerun()  # so the proposal above is checked against the changed log
     if cancel_col.button("Cancel run"):
-        log[i] = cancel(log[i])
+        save_run(cancel(log[i]))
         st.rerun()
     if error:
         st.error(error)

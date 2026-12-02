@@ -136,7 +136,7 @@ def click(at, label):
 def test_nothing_is_logged_before_accept():
     at = run_app()
     click(at, "Plan")
-    assert at.session_state.log == []
+    assert db.list_runs() == []
     assert len(at.table) == 0
 
 
@@ -276,6 +276,46 @@ def test_invalid_appliance_shows_an_error():
     assert at.selectbox[0].options == ["Washing machine", "Dryer", "Dishwasher"]
 
 
+def remove(at, name):
+    at.selectbox(key="remove_name").set_value(name).run()
+    click(at, "Remove")
+
+
+def test_user_can_remove_an_appliance():
+    at = run_app()
+    remove(at, "Dryer")
+    assert at.selectbox[0].options == ["Washing machine", "Dishwasher"]
+    assert at.selectbox(key="remove_name").options == ["Washing machine", "Dishwasher"]
+
+
+def test_runs_of_a_removed_appliance_are_cancelled():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # Washing machine
+    at.selectbox[0].set_value("Dryer").run()
+    click(at, "Plan")
+    click(at, "Accept")
+    at.selectbox(key="remove_name").set_value("Dryer").run()
+    assert any("cancels 1 planned run of Dryer" in c.value for c in at.caption)  # shown before pressing Remove
+    click(at, "Remove")
+    log = at.table[0].value  # both runs stay in the log, only the Dryer run is cancelled
+    assert log["Appliance"].tolist() == ["Washing machine", "Dryer"]
+    assert log["Status"].tolist() == ["Planned", "Cancelled"]
+    assert log["Why"].tolist()[1] == "Cancelled: Dryer was removed."
+    assert log["Manual"].tolist() == ["No", "Yes"]
+
+
+def test_decision_log_survives_a_reload():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    move_to(at, (19, 0))
+    at = run_app()  # a new session, like reloading the page
+    log = at.table[0].value
+    assert (log["Appliance"].tolist(), log["Start"].tolist()) == (["Washing machine"], ["19:00"])
+    assert log["Status"].tolist() == ["Moved"]
+
+
 def summary(at):
     return {m.label: m.value for m in at.metric if m.label in ("Total forecast cost", "Without planning", "Total saving")}
 
@@ -289,7 +329,7 @@ def test_savings_summary_adds_up_the_runs():
     click(at, "Plan")
     click(at, "Accept")
     costs = at.table[0].value["Cost (KRW)"].tolist()
-    bases = [r["base_cost"] for r in at.session_state.log]
+    bases = [r["base_cost"] for r in db.list_runs()]
     assert summary(at)["Total forecast cost"] == f"{sum(costs)} KRW"
     assert summary(at)["Without planning"] == f"{sum(bases)} KRW"
     assert summary(at)["Total saving"] == f"{100 * (sum(bases) - sum(costs)) / sum(bases):.0f} %"
