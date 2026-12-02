@@ -90,7 +90,7 @@ def test_chart_spans_the_rolling_window_and_resets_the_scrubber():
 
 def test_shows_error_when_nothing_fits():
     at = run_app()
-    at.time_input[1].set_value(time(18, 0)).run()  # 2 hours don't fit in 17:00-18:00
+    at.selectbox(key="deadline").set_value(time(18, 0)).run()  # 2 hours don't fit in 17:00-18:00
     at.button[0].click().run()
     assert not at.exception
     assert len(at.error) == 1
@@ -108,8 +108,8 @@ def test_quiet_hours_are_respected_on_the_page():
 
 def test_comparison_starts_outside_the_quiet_hours():
     at = run_app()
-    at.time_input[0].set_value(time(3, 0))
-    at.time_input[1].set_value(time(12, 0))
+    at.selectbox(key="earliest").set_value(time(3, 0))
+    at.selectbox(key="deadline").set_value(time(12, 0))
     at.checkbox[0].check().run()  # 22:00-06:00, so 06:00 is the first allowed start
     at.button[0].click().run()
     assert not at.exception
@@ -147,7 +147,7 @@ def test_accepted_runs_end_up_in_the_log():
 def test_old_proposal_disappears_when_the_form_changes():
     at = run_app()
     click(at, "Plan")
-    at.time_input[1].set_value(time(22, 0)).run()
+    at.selectbox(key="deadline").set_value(time(22, 0)).run()
     assert len(at.success) == 0
     assert "Accept" not in [b.label for b in at.button]
 
@@ -166,7 +166,7 @@ def test_same_appliance_can_run_right_after():
     at = run_app()
     click(at, "Plan")
     click(at, "Accept")  # 21:00-23:00
-    at.time_input[1].set_value(time(21, 0)).run()  # now it has to be done by 21:00
+    at.selectbox(key="deadline").set_value(time(21, 0)).run()  # now it has to be done by 21:00
     click(at, "Plan")
     click(at, "Accept")  # 19:00-21:00
     assert at.table[0].value["Start"].tolist() == ["21:00", "19:00"]
@@ -183,7 +183,7 @@ def test_different_appliances_can_overlap():
 
 
 def move_to(at, hh_mm):
-    at.time_input(key="move_to_1").set_value(time(*hh_mm)).run()
+    at.selectbox(key="move_to_1").set_value(time(*hh_mm)).run()
     click(at, "Move")
 
 
@@ -216,7 +216,7 @@ def test_move_past_the_deadline_is_refused_on_the_page():
     at = run_app()
     click(at, "Plan")
     click(at, "Accept")
-    at.time_input(key="move_to_1").set_value(time(22, 0)).run()  # would end 00:00, deadline 23:45
+    at.selectbox(key="move_to_1").set_value(time(22, 0)).run()  # would end 00:00, deadline 23:45
     assert "after the deadline" in at.error[0].value  # shown before pressing Move
     assert next(b for b in at.button if b.label == "Move").disabled
     assert at.table[0].value["Start"].tolist() == ["21:00"]
@@ -226,7 +226,7 @@ def test_price_change_is_shown_before_moving():
     at = run_app()
     click(at, "Plan")
     click(at, "Accept")  # 21:00-23:00, 200 KRW
-    at.time_input(key="move_to_1").set_value(time(19, 0)).run()
+    at.selectbox(key="move_to_1").set_value(time(19, 0)).run()
     warning = at.warning[0].value
     assert warning.startswith("Moving to 19:00: forecast cost ")
     assert "more than now (200 KRW)" in warning
@@ -247,7 +247,7 @@ def test_cancelled_run_does_not_block_a_new_plan():
 def test_user_can_add_an_appliance():
     at = run_app()
     at.text_input[0].set_value("Heater")
-    at.selectbox[1].set_value("Climate")
+    at.selectbox[3].set_value("Climate")  # [1] and [2] are the times above
     at.number_input[1].set_value(1500)  # power (W); [0] is the run time above
     click(at, "Add")
     assert "Heater" in at.selectbox[0].options
