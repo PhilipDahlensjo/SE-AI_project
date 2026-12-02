@@ -5,9 +5,13 @@ from ai.baseline import DAY, PRICES, load_hourly_prices, to_15min
 from ai.chronos_2 import chronos_2
 
 
+def current_time():
+    """Return the time in Korea, in the same time format as KPX."""
+    return pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None)
+
+
 def current_day():
-    """Return today's midnight in Korea, in the same time format as KPX."""
-    return pd.Timestamp.now(tz="Asia/Seoul").normalize().tz_localize(None)
+    return current_time().normalize()
 
 
 def load_forecast(day=None):
