@@ -24,3 +24,11 @@ def savings(prices, start, earliest, duration_slots, power_kw):
     base_cost = run_cost(prices, earliest, duration_slots, power_kw)
     saving_pct = 100 * (base_cost - cost) / base_cost if base_cost else 0.0
     return {"cost": cost, "base_cost": base_cost, "saving_pct": saving_pct}
+
+
+def total_savings(runs):
+    """Sum of several runs' {"cost", "base_cost"} with the saving in % (issue #31, R8)."""
+    cost = sum(r["cost"] for r in runs)
+    base_cost = sum(r["base_cost"] for r in runs)
+    saving_pct = 100 * (base_cost - cost) / base_cost if base_cost else 0.0
+    return {"cost": cost, "base_cost": base_cost, "saving_pct": saving_pct}

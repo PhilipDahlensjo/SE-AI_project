@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported when running pytest
-from app.report import savings
+from app.report import savings, total_savings
 
 # 8 slots from midnight: expensive, cheap, then expensive again
 PRICES = pd.DataFrame({
@@ -36,3 +36,14 @@ def test_no_saving_when_agent_starts_at_earliest():
 def test_error_when_run_does_not_fit():
     with pytest.raises(ValueError):
         savings(PRICES, "2026-11-20 01:45", "2026-11-20 00:00", 2, 1.0)  # only 1 slot left
+
+
+def test_total_saving_is_the_sum_of_the_runs():
+    runs = [{"cost": 200, "base_cost": 230}, {"cost": 100, "base_cost": 170}]
+    total = total_savings(runs)
+    assert (total["cost"], total["base_cost"]) == (300, 400)
+    assert total["saving_pct"] == pytest.approx(25.0)
+
+
+def test_total_saving_of_no_runs_is_zero():
+    assert total_savings([]) == {"cost": 0, "base_cost": 0, "saving_pct": 0.0}
