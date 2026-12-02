@@ -92,7 +92,10 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
 - Code (status Nov. 26):
   - `app.py` – Streamlit demo page (Jasmin, R1/R2/R7): pick appliance and deadline, press Plan, see start time,
     explanation and price chart, press Accept to add the run to the decision log (`st.session_state`, lost on reload),
-    then cancel or move a run in the log.
+    then cancel or move a run in the log. An "Add appliance" form saves new appliances in the database.
+  - `app/db.py` – `add_device(name, type, power_w, cycle_min)` and `list_devices()` (Jasmin, R1, #44).
+    SQLite file `energypilot.db` in the repo root (not committed), with a `device` table that starts with the
+    three demo appliances. `list_devices()` returns `{name: (cycle_min, power_kw)}`.
   - `app/override.py` – `cancel(run)`, `move(run, new_start, prices, runs)` and `clash(run, runs)` (Jasmin, R7, #29).
     A move is checked against the deadline, quiet hours and the same appliance's other runs. Changed runs get
     Manual = "Yes"; replanning (R9) must not change them.
@@ -107,7 +110,7 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
   - `app/forecast.py` – `load_forecast()` and `load_actual()` (Filip, #24). Uses
     `ai/data/kpx/forecast_2026-11-16.csv` (Chronos-2) if it exists, otherwise same hour last week.
   - `tests/` – pytest tests for each module, plus `test_app.py` that runs the demo page.
-  - Not built yet: SQLite database (R1/R6), simulated start and maximum load (R5), usage forecast (R4), replanning (R9).
+  - Not built yet: saving the decision log in SQLite (R6), simulated appliance start/stop (R1/R5), maximum load (R5), usage forecast (R4), replanning (R9).
 - Shared interfaces (in use, don't change without asking):
   - Price table: pandas DataFrame with columns `start` (timestamp) and `price` (KRW/kWh), one row per
     15-minute slot, sorted by time.
