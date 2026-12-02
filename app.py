@@ -99,8 +99,17 @@ def rolling_price_chart(now, day_prices, daily_forecast, daily_actual, run_windo
 
 
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="wide")
-# the lists are picked with a click, so show a hand instead of the text cursor
-st.html("<style>[data-testid='stSelectbox'] :is(input, button, [data-baseweb='select'] *) {cursor: pointer; caret-color: transparent;}</style>")
+# the lists are picked with a click, so show a hand instead of the text cursor, and let the
+# arrow button cover the whole box, so a second click anywhere closes the list again
+st.html("""<style>
+[data-testid='stSelectbox'] :is(input, button) {cursor: pointer; caret-color: transparent;}
+[data-testid='stSelectbox'] [role='group'] {position: relative;}
+[data-testid='stSelectbox'] input {pointer-events: none;}
+[data-testid='stSelectbox'] button[aria-haspopup='listbox'] {
+  position: absolute; inset: 0; width: 100%; display: flex; justify-content: flex-end;
+  align-items: center; padding-right: 0.5rem; background: transparent; border: none;
+}
+</style>""")
 st.title("EnergyPilot")
 now = current_time().floor("s")
 day = now.normalize()
