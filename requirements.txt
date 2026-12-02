@@ -1,0 +1,5 @@
+altair
+chronos-forecasting>=2.0
+pandas
+pytest
+streamlit
