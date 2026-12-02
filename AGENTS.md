@@ -86,11 +86,13 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
   (`CLAUDE.md` only imports this file, so edit `AGENTS.md`). Don't move `main.tex` without asking the group.
 - Code (status Nov. 26):
   - `app.py` – Streamlit demo page (Jasmin, R1/R2/R7): pick appliance and deadline, press Plan, see start time,
-    explanation and price chart, press Accept to add the run to the decision log (`st.session_state`, lost on reload),
+    explanation and price chart, press Accept to add the run to the decision log (saved in SQLite, kept after a reload),
     then cancel or move a run in the log. An "Add appliance" form saves new appliances in the database.
-  - `app/db.py` – `add_device(name, type, power_w, cycle_min)` and `list_devices()` (Jasmin, R1, #44).
+  - `app/db.py` – `add_device(name, type, power_w, cycle_min)`, `delete_device(name)` and `list_devices()` (Jasmin, R1, #44).
     SQLite file `energypilot.db` in the repo root (not committed), with a `device` table that starts with the
-    three demo appliances. `list_devices()` returns `{name: (cycle_min, power_kw)}`.
+    three demo appliances. The last appliance cannot be deleted. `list_devices()` returns `{name: (cycle_min, power_kw)}`.
+    `save_run(run)` and `list_runs()` keep the decision log in a `run` table with the same fields as the run dicts
+    on the page (saving a run with the same # replaces it). The `Run` format is a shared interface (R8, R9).
   - `app/override.py` – `cancel(run)`, `move(run, new_start, prices, runs)` and `clash(run, runs)` (Jasmin, R7, #29).
     A move is checked against the deadline, quiet hours and the same appliance's other runs. Changed runs get
     Manual = "Yes"; replanning (R9) must not change them.
@@ -105,7 +107,7 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
   - `app/forecast.py` – `load_forecast()` and `load_actual()` (Filip, #24). Uses
     `ai/data/kpx/forecast_2026-11-16.csv` (Chronos-2) if it exists, otherwise same hour last week.
   - `tests/` – pytest tests for each module, plus `test_app.py` that runs the demo page.
-  - Not built yet: saving the decision log in SQLite (R6), simulated appliance start/stop (R1/R5), maximum load (R5), usage forecast (R4), replanning (R9).
+  - Not built yet: simulated appliance start/stop (R1/R5), maximum load (R5), usage forecast (R4), replanning (R9).
 - Shared interfaces (in use, don't change without asking):
   - Price table: pandas DataFrame with columns `start` (timestamp) and `price` (KRW/kWh), one row per
     15-minute slot, sorted by time.

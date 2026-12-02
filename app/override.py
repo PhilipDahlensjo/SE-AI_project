@@ -42,9 +42,9 @@ def clash(run, runs):
     return None
 
 
-def cancel(run):
+def cancel(run, why="Changed by user: cancelled."):
     """Return the run as cancelled by the user."""
-    return {**run, "Status": "Cancelled", "Manual": "Yes", "Why": "Changed by user: cancelled."}
+    return {**run, "Status": "Cancelled", "Manual": "Yes", "Why": why}
 
 
 def move(run, new_start, prices, runs):
