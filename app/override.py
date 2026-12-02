@@ -8,7 +8,7 @@ Changed runs get Manual = "Yes", so later replanning (R9) can leave them alone.
 A run is a dict from the decision log. Besides the columns shown on the page it
 keeps "slots", "power" (kW), "deadline" and "quiet" from its intent.
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import pandas as pd
 
@@ -19,15 +19,27 @@ SLOT = timedelta(minutes=15)
 UNIT = "KRW"
 
 
+def run_window(run):
+    deadline = run["deadline"]
+    end = datetime.combine(deadline, time.fromisoformat(run["End"]))
+    if end > deadline:
+        end -= timedelta(days=1)
+    return end - run["slots"] * SLOT, end
+
+
 def clash(run, runs):
     """Return the first other run of the same appliance that overlaps `run`, or None.
 
-    Cancelled runs don't count. All runs are on the same day, so the HH:MM texts
-    can be compared directly.
+    Cancelled runs don't count.
     """
-    return next((r for r in runs if r["#"] != run["#"] and r["Status"] != "Cancelled"
-                 and r["Appliance"] == run["Appliance"]
-                 and r["Start"] < run["End"] and run["Start"] < r["End"]), None)
+    start, end = run_window(run)
+    for other in runs:
+        if other["#"] == run["#"] or other["Status"] == "Cancelled" or other["Appliance"] != run["Appliance"]:
+            continue
+        other_start, other_end = run_window(other)
+        if other_start < end and start < other_end:
+            return other
+    return None
 
 
 def cancel(run):

@@ -120,6 +120,11 @@ with form_col:
     deadline_time = st.time_input("Done by", time(23, 45), step=SLOT)
     earliest = datetime.combine(day, earliest_time)
     deadline = datetime.combine(day, deadline_time)
+    tomorrow = day + timedelta(days=1)
+    if deadline_time < earliest_time:
+        deadline += timedelta(days=1)
+        st.caption(f"Done by {deadline:%A at %H:%M} (next day).")
+        prices = pd.concat([day_prices, daily_forecast(tomorrow)[0]], ignore_index=True)
     prices = prices[prices["start"] >= earliest].reset_index(drop=True)
     quiet = None
     if st.checkbox("Use quiet hours"):
@@ -130,7 +135,7 @@ with form_col:
 
     # Streamlit reruns the whole page on every click, so the log has to live in session_state
     log = st.session_state.setdefault("log", [])
-    today_runs = {i: r for i, r in enumerate(log) if r["deadline"].date() == day.date()}
+    today_runs = {i: r for i, r in enumerate(log) if day.date() <= r["deadline"].date() <= tomorrow.date()}
     inputs = (appliance, run_minutes, earliest, deadline, quiet)
     if st.button("Plan", type="primary", use_container_width=True):
         st.session_state.planned = inputs
@@ -176,6 +181,8 @@ with result_col:
             text = explain(appliance, prices, start, baseline, slots, power)
             st.write(f"{text} Done before the deadline, {deadline:%a %H:%M}.")
             actual = daily_actual(day)
+            if deadline.date() == tomorrow.date():
+                actual = pd.concat([actual, daily_actual(tomorrow)], ignore_index=True)
             run_slots = pd.date_range(start, periods=slots, freq=SLOT)
             baseline_slots = pd.date_range(baseline, periods=slots, freq=SLOT)
             if run_slots.union(baseline_slots).isin(actual["start"]).all():
@@ -208,7 +215,14 @@ if active:
     hh, mm = map(int, log[i]["Start"].split(":"))
     new_time = time_col.time_input("Move to", time(hh, mm), step=SLOT, key=f"move_to_{log[i]['#']}")
     # check the move before the button is pressed, so the user sees the price change first
-    moved, error = move(log[i], datetime.combine(day, new_time), day_prices, today_runs.values())
+    run_deadline = log[i]["deadline"]
+    move_prices = day_prices
+    move_day = day
+    if run_deadline.date() == tomorrow.date():
+        move_prices = pd.concat([day_prices, daily_forecast(tomorrow)[0]], ignore_index=True)
+        if new_time <= run_deadline.time():
+            move_day = tomorrow
+    moved, error = move(log[i], datetime.combine(move_day, new_time), move_prices, today_runs.values())
     same_time = error is None and moved["Start"] == log[i]["Start"]
     if move_col.button("Move", disabled=error is not None or same_time):
         log[i] = moved
