@@ -2,7 +2,8 @@
 
 Pick an appliance, a run time, the earliest start and a deadline, press Plan, and see the cheapest
 start time in the price chart with a short explanation. Press Accept to save the
-run in the decision log (issue #26, R5 and R6).
+run in the decision log (issue #26, R5 and R6). Runs in the log can be cancelled
+or moved by the user (issue #29, R7).
 
 Run: streamlit run app.py
 """
@@ -15,6 +16,7 @@ import streamlit as st
 
 from app.explanation import explain
 from app.forecast import DEMO_DAY, load_actual, load_forecast
+from app.override import cancel, clash, move
 from app.report import savings
 from app.scheduler import cheapest_start, touches_quiet
 
@@ -38,6 +40,7 @@ def accept(run):
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="wide")
 st.title("EnergyPilot")
 prices, method = load_forecast()
+day_prices = prices  # the whole day, for moving a run outside the current form's times
 st.info(f"Replay of {DEMO_DAY:%b %d, %Y}. Price forecast: {method}, made from KPX prices before that day.")
 st.caption("KPX prices are wholesale prices, so the saving is an estimate, not a real bill.")
 
@@ -96,13 +99,13 @@ with result_col:
             real = savings(load_actual(), start, baseline, slots, power)
             st.caption(f"Check with the real prices that day: this run would have cost {real['cost']:.0f} {UNIT}, "
                        f"and starting at {baseline:%H:%M} {real['base_cost']:.0f} {UNIT}.")
-            run = {"Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",
-                   f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned"}
-            # all runs are on the same day, so I can compare the HH:MM texts directly
-            clash = next((r for r in st.session_state.log if r["Appliance"] == appliance
-                          and r["Start"] < run["End"] and run["Start"] < r["End"]), None)
-            if clash:
-                st.warning(f"{appliance} is already planned {clash['Start']}–{clash['End']}. Pick other times.")
+            # slots, power, deadline and quiet are kept so the run can be moved later (R7)
+            run = {"#": len(st.session_state.log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}",
+                   "End": f"{end:%H:%M}", f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned",
+                   "Manual": "No", "slots": slots, "power": power, "deadline": deadline, "quiet": quiet}
+            other = clash(run, st.session_state.log)
+            if other:
+                st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}. Pick other times.")
             else:
                 st.button("Accept", on_click=accept, args=(run,))
 
@@ -128,7 +131,38 @@ st.subheader("Prices")
 st.altair_chart(chart, use_container_width=True)
 
 st.subheader("Decision log")
-if st.session_state.log:
-    st.table(pd.DataFrame(st.session_state.log))
+log = st.session_state.log
+active = [i for i, r in enumerate(log) if r["Status"] != "Cancelled"]
+if active:
+    # manual override (R7): the user picks a run and cancels or moves it
+    pick_col, time_col, move_col, cancel_col = st.columns([3, 2, 1, 1], vertical_alignment="bottom")
+    i = pick_col.selectbox("Change a run", active,
+                           format_func=lambda i: f"#{log[i]['#']} {log[i]['Appliance']} {log[i]['Start']}–{log[i]['End']}")
+    # one key per run, so the time starts at that run's start when another run is picked
+    hh, mm = map(int, log[i]["Start"].split(":"))
+    new_time = time_col.time_input("Move to", time(hh, mm), step=SLOT, key=f"move_to_{log[i]['#']}")
+    # check the move before the button is pressed, so the user sees the price change first
+    moved, error = move(log[i], datetime.combine(DEMO_DAY, new_time), day_prices, log)
+    same_time = error is None and moved["Start"] == log[i]["Start"]
+    if move_col.button("Move", disabled=error is not None or same_time):
+        log[i] = moved
+        st.rerun()  # so the proposal above is checked against the changed log
+    if cancel_col.button("Cancel run"):
+        log[i] = cancel(log[i])
+        st.rerun()
+    if error:
+        st.error(error)
+    elif not same_time:
+        old, new = log[i][f"Cost ({UNIT})"], moved[f"Cost ({UNIT})"]
+        change = f"{abs(new - old)} {UNIT} ({abs(new - old) / old:.0%})" if old else f"{abs(new - old)} {UNIT}"
+        text = f"Moving to {moved['Start']}: forecast cost {new} {UNIT}"
+        if new > old:
+            st.warning(f"{text}, {change} more than now ({old} {UNIT}).")
+        elif new < old:
+            st.success(f"{text}, {change} less than now ({old} {UNIT}).")
+        else:
+            st.info(f"{text}, the same as now.")
+if log:
+    st.table(pd.DataFrame(log)[["#", "Appliance", "Start", "End", f"Cost ({UNIT})", "Why", "Status", "Manual"]])
 else:
     st.caption("No accepted runs yet.")

@@ -124,3 +124,65 @@ def test_different_appliances_can_overlap():
     click(at, "Plan")
     click(at, "Accept")
     assert at.table[0].value["Start"].tolist() == ["21:00", "21:00"]
+
+
+def move_to(at, hh_mm):
+    at.time_input(key="move_to_1").set_value(time(*hh_mm)).run()
+    click(at, "Move")
+
+
+def test_user_can_cancel_a_run():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    click(at, "Cancel run")
+    log = at.table[0].value
+    assert log["Status"].tolist() == ["Cancelled"]
+    assert log["Manual"].tolist() == ["Yes"]
+    assert log["Why"].tolist() == ["Changed by user: cancelled."]
+    assert "Move" not in [b.label for b in at.button]  # nothing left to change
+
+
+def test_user_can_move_a_run():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00-23:00
+    move_to(at, (19, 0))
+    log = at.table[0].value
+    assert (log["Start"].tolist(), log["End"].tolist()) == (["19:00"], ["21:00"])
+    assert log["Status"].tolist() == ["Moved"]
+    assert log["Manual"].tolist() == ["Yes"]
+    assert log["Why"].tolist() == ["Changed by user: moved from 21:00 to 19:00."]
+    assert log["Cost (KRW)"].tolist()[0] > 200  # 21:00 was the cheapest start
+
+
+def test_move_past_the_deadline_is_refused_on_the_page():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    at.time_input(key="move_to_1").set_value(time(22, 0)).run()  # would end 00:00, deadline 23:45
+    assert "after the deadline" in at.error[0].value  # shown before pressing Move
+    assert next(b for b in at.button if b.label == "Move").disabled
+    assert at.table[0].value["Start"].tolist() == ["21:00"]
+
+
+def test_price_change_is_shown_before_moving():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")  # 21:00-23:00, 200 KRW
+    at.time_input(key="move_to_1").set_value(time(19, 0)).run()
+    warning = at.warning[0].value
+    assert warning.startswith("Moving to 19:00: forecast cost ")
+    assert "more than now (200 KRW)" in warning
+    assert at.table[0].value["Start"].tolist() == ["21:00"]  # nothing moved yet
+
+
+def test_cancelled_run_does_not_block_a_new_plan():
+    at = run_app()
+    click(at, "Plan")
+    click(at, "Accept")
+    click(at, "Cancel run")
+    click(at, "Plan")
+    assert len(at.warning) == 0
+    click(at, "Accept")
+    assert at.table[0].value["Status"].tolist() == ["Cancelled", "Planned"]
