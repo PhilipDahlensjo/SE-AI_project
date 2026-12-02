@@ -4,6 +4,7 @@
 
 ## Contents
 
+- [Installation](#installation)
 - [Group members](#group-members)
 - [I. Introduction](#i-introduction)
 - [II. Datasets](#ii-datasets)
@@ -13,6 +14,45 @@
 - [VI. Conclusion: Discussion](#vi-conclusion-discussion)
 
 **Video or audio recording:** Link pending.
+
+## Installation
+
+Install Git and Python 3.12, then open a terminal and clone the repository. [Python downloads](https://www.python.org/downloads/)
+
+```sh
+git clone https://github.com/PhilipDahlensjo/SE-AI_project.git
+cd SE-AI_project
+```
+
+On Windows, run these commands in PowerShell from the project folder.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+On macOS or Linux, run these commands from the project folder.
+
+```sh
+python3.12 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python -m streamlit run app.py
+```
+
+Open `http://localhost:8501` if the browser does not open automatically. The demo includes the KPX price data. Select an appliance and click **Plan** to see a proposed start time. Press `Ctrl+C` in the terminal to stop the app.
+
+To run the tests, open another terminal in the project folder or stop the app first.
+
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+```sh
+# macOS or Linux
+./.venv/bin/python -m pytest
+```
 
 ## Group members
 
