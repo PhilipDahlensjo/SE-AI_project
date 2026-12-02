@@ -271,14 +271,12 @@ elif screen == "plan":
             st.altair_chart(bars(shown, (start, end), 90, SLOT), use_container_width=True)
             st.html(f'<div style="font-size:13px;line-height:1.5;color:#3D4950">{text} '
                     f'Done before the deadline, {deadline:%a %H:%M}.</div>')
-            # check with the real KPX prices, when they exist for both runs
+            # check with the real KPX prices, only shown when they exist for both runs
             needed = pd.date_range(start, periods=slots, freq=SLOT).union(pd.date_range(baseline, periods=slots, freq=SLOT))
             if needed.isin(two_days_actual["start"]).all():
                 real = savings(two_days_actual, start, baseline, slots, power)
                 st.caption(f"With the real prices: this run {real['cost']:.0f} {UNIT}, "
                            f"starting at {when(baseline, day)} {real['base_cost']:.0f} {UNIT}.")
-            else:
-                st.caption("Real KPX prices for this time are not out yet, so there is no check with them.")
         # a counter, not len(log), because cancelled runs are taken out of the log
         st.session_state.setdefault("next_id", 1)
         run = {"#": st.session_state.next_id, "Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",

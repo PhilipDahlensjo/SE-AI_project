@@ -97,6 +97,13 @@ def test_real_prices_are_shown_when_they_exist():
     assert any(c.value.startswith("With the real prices: this run") for c in at.caption)
 
 
+def test_no_real_price_line_when_there_are_none():
+    at = open_plan()
+    at.selectbox(key="earliest").set_value(time(23, 0))
+    at.selectbox(key="deadline").set_value(time(7, 0)).run()  # Nov. 17 is after the KPX file ends
+    assert not any("real" in c.value.lower() for c in at.caption)
+
+
 def test_done_by_before_start_means_the_next_day():
     at = open_plan()
     at.selectbox(key="earliest").set_value(time(23, 0))
