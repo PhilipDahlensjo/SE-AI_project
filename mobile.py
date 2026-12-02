@@ -162,7 +162,7 @@ appliances = list_devices()
 
 # ---------- Home ----------
 if screen == "home":
-    st.html(f'<h1 class="ep-title">EnergyPilot</h1><div class="ep-sub">{day:%A, %b %-d} · Korea</div>')
+    st.html(f'<h1 class="ep-title">EnergyPilot</h1><div class="ep-sub">{day:%A, %b} {day.day} · Korea</div>')
 
     with st.container(key="card_price"):
         price_now = prices.loc[prices["start"] <= now, "price"].iloc[-1]
