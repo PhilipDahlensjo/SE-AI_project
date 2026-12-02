@@ -68,7 +68,7 @@ def test_home_shows_price_now_and_appliances():
     at.run()
     assert not at.exception
     page = html(at)
-    assert "Price now" in page and "Cheapest 2 hours left today" in page
+    assert "Price now" in page and "Cheapest 2 hours in the next 12" in page
     assert all(name in page for name in ["Washing machine", "Dryer", "Dishwasher"])
     assert any("same hour last week" in c.value for c in at.caption)
     charts = at.get("vega_lite_chart")
@@ -219,3 +219,15 @@ def test_the_last_appliance_cannot_be_removed():
     at.run()
     at.button(key="remove").click().run()
     assert "Keep at least one appliance." in [e.value for e in at.error]
+
+
+def test_cheapest_2_hours_looks_12_hours_ahead_past_midnight(monkeypatch):
+    monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-11-16 22:50"))
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "mobile.py"), default_timeout=30)
+    at.run()
+    both = pd.concat([forecast.load_forecast(DAY)[0], forecast.load_forecast(DAY + pd.Timedelta(days=1))[0]],
+                     ignore_index=True)
+    ahead = both[both["start"] >= pd.Timestamp("2026-11-16 23:00")].reset_index(drop=True)
+    start, _ = cheapest_start(ahead, 8, pd.Timestamp("2026-11-17 11:00"))
+    label = f"{start:%H:%M}" if start.date() == DAY.date() else f"{start:%a %H:%M}"
+    assert f"<b>{label} –" in html(at)

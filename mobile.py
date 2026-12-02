@@ -171,15 +171,15 @@ if screen == "home":
         st.html(f'<div style="display:flex;justify-content:space-between;align-items:flex-start">'
                 f'<div><div class="ep-label">Price now</div><div style="font-size:32px;font-weight:700">{price_now:.0f} '
                 f'<span style="font-size:14px;font-weight:400;color:{GREY}">{UNIT}/kWh</span></div></div>{tag}</div>')
-        # the cheapest 2 hours that are still ahead today
-        ahead = prices[prices["start"] >= now.floor(SLOT)].reset_index(drop=True)
-        cheap = cheapest_start(ahead, 8, day + timedelta(days=1)) if len(ahead) >= 8 else None
+        # the cheapest 2 hours in the next 12, so late in the evening it still looks past midnight
+        ahead = two_days[two_days["start"] >= now.ceil(SLOT)].reset_index(drop=True)
+        cheap = cheapest_start(ahead, 8, now.ceil(SLOT) + timedelta(hours=12))
         window = (cheap[0], cheap[0] + 8 * SLOT) if cheap else None
         st.altair_chart(rolling_bars(window), use_container_width=True)
         if window:
             st.html(f'<div style="font-size:13px"><span style="display:inline-block;width:10px;height:10px;'
-                    f'border-radius:3px;background:{AMBER};margin-right:6px"></span>Cheapest 2 hours left today: '
-                    f'<b>{window[0]:%H:%M} – {window[1]:%H:%M}</b></div>')
+                    f'border-radius:3px;background:{AMBER};margin-right:6px"></span>Cheapest 2 hours in the next 12: '
+                    f'<b>{when(window[0], day)} – {when(window[1], day)}</b></div>')
         st.caption(f"Forecast: {method}. Wholesale prices, so costs are estimates.")
 
     st.html('<div class="ep-h2">Appliances</div>')
