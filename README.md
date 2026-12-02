@@ -4,6 +4,7 @@
 
 ## Contents
 
+- [Final product](#final-product)
 - [Installation](#installation)
 - [Group members](#group-members)
 - [I. Introduction](#i-introduction)
@@ -14,6 +15,14 @@
 - [VI. Conclusion: Discussion](#vi-conclusion-discussion)
 
 **Video or audio recording:** Link pending.
+
+## Final product
+
+This screenshot was taken on a mobile device and shows the EnergyPilot home screen. The price card displays the estimated electricity price and highlights the cheapest two-hour window in the next 12 hours. In this example, that window is Thursday from 02:00 to 04:00.
+
+The appliance cards show each device's cycle length, power, and any scheduled start time. Residents can create a schedule in **Plan** and review, move, or cancel accepted runs in **Log**. The demo uses Korean wholesale electricity prices, so the costs are estimates.
+
+<img src="docs/images/10-mobile-view.png" alt="EnergyPilot mobile interface" width="320">
 
 ## Installation
 
