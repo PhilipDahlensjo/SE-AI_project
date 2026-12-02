@@ -11,15 +11,15 @@ import base64
 import math
 from datetime import datetime, time, timedelta
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
+from app.chart import rolling_price_chart
 from app.db import add_device, list_devices
 from app.explanation import explain
-from app.forecast import current_time, load_forecast
+from app.forecast import current_time, load_actual, load_forecast
 from app.override import clash, move, run_window
-from app.report import savings
+from app.report import savings, total_savings
 from app.scheduler import cheapest_start, touches_quiet
 
 SLOT = timedelta(minutes=15)
@@ -94,19 +94,15 @@ def when(ts, day):
     return f"{ts:%H:%M}" if ts.date() == day.date() else f"{ts:%a %H:%M}"
 
 
+def price_chart(window):
+    """Lucas's rolling chart (12 h back, 24 h ahead), with `window` shaded in amber."""
+    chart = rolling_price_chart(now, prices, forecast, actual, window)
+    return (chart.properties(height=200).configure_view(stroke=None)
+            .configure_axis(labelFontSize=10, titleFontSize=11).configure_text(fontSize=10))
+
+
 def pick_time(label, default, key, where=st):
     return where.selectbox(label, TIMES, index=TIMES.index(default), format_func=lambda t: f"{t:%H:%M}", key=key)
-
-
-def bars(prices, highlight, height):
-    """Small bar chart with no axes, the highlighted slots in amber."""
-    data = prices.assign(hot=prices["start"].map(highlight))
-    return alt.Chart(data).mark_bar(cornerRadius=2).encode(
-        x=alt.X("start:T", axis=None),
-        y=alt.Y("price:Q", axis=None, scale=alt.Scale(zero=True)),
-        color=alt.Color("hot:N", scale=alt.Scale(domain=[True, False], range=[AMBER, LIGHT]), legend=None),
-        tooltip=[alt.Tooltip("start:T", title="Time", format="%H:%M"), alt.Tooltip("price:Q", title=f"{UNIT}/kWh", format=".0f")],
-    ).properties(height=height).configure_view(stroke=None)
 
 
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="centered")
@@ -119,9 +115,12 @@ now = current_time().floor("s")
 day = now.normalize()
 try:
     forecast = st.cache_data(load_forecast, ttl=300)
+    actual = st.cache_data(load_actual, ttl=300)
     prices, method = forecast(day)
     # today and tomorrow, so a run can go past midnight
-    two_days = pd.concat([prices, forecast(day + timedelta(days=1))[0]], ignore_index=True)
+    tomorrow = day + timedelta(days=1)
+    two_days = pd.concat([prices, forecast(tomorrow)[0]], ignore_index=True)
+    two_days_actual = pd.concat([actual(day), actual(tomorrow)], ignore_index=True)
 except ValueError as error:
     st.error(str(error))
     st.stop()
@@ -143,9 +142,7 @@ if screen == "home":
         ahead = prices[prices["start"] >= now.floor(SLOT)].reset_index(drop=True)
         cheap = cheapest_start(ahead, 8, day + timedelta(days=1)) if len(ahead) >= 8 else None
         window = (cheap[0], cheap[0] + 8 * SLOT) if cheap else None
-        hourly = prices.groupby(prices["start"].dt.floor("h"), as_index=False)["price"].mean()
-        st.altair_chart(bars(hourly, lambda t: bool(window) and window[0] <= t + timedelta(minutes=59) and t < window[1], 80),
-                        use_container_width=True)
+        st.altair_chart(price_chart(window), use_container_width=True)
         if window:
             st.html(f'<div style="font-size:13px"><span style="display:inline-block;width:10px;height:10px;'
                     f'border-radius:3px;background:{AMBER};margin-right:6px"></span>Cheapest 2 hours left today: '
@@ -193,6 +190,7 @@ elif screen == "plan":
 
     with st.container(key="card_form"):
         run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15, key=f"minutes_{appliance}")
+        st.caption(f"Assumed average power: {power:g} kW")
         a, b = st.columns(2)
         # start at the next quarter, done 8 hours later
         next_slot = now.ceil(SLOT)
@@ -202,6 +200,8 @@ elif screen == "plan":
         if st.toggle("Quiet hours"):
             a, b = st.columns(2)
             quiet = (pick_time("From", time(22, 0), "quiet_from", a), pick_time("Until", time(6, 0), "quiet_until", b))
+            if quiet[0] == quiet[1]:
+                st.warning("The quiet hours start and end at the same time, so they are not used.")
         earliest = datetime.combine(day, earliest_time)
         # a start time that has already passed means tomorrow
         if earliest < next_slot:
@@ -235,15 +235,23 @@ elif screen == "plan":
                     f'font-weight:500;color:{GREY}">– {when(end, day)}</span></div></div>'
                     f'<div style="text-align:right"><div style="font-size:20px;font-weight:700">{cost:.0f} {UNIT}</div>'
                     f'{tag}</div></div>')
-            window = allowed[allowed["start"] < deadline]
-            st.altair_chart(bars(window, lambda t: start <= t < end, 56), use_container_width=True)
-            st.html(f'<div style="font-size:13px;line-height:1.5;color:#3D4950">{text}</div>')
+            st.altair_chart(price_chart((start, end)), use_container_width=True)
+            st.html(f'<div style="font-size:13px;line-height:1.5;color:#3D4950">{text} '
+                    f'Done before the deadline, {deadline:%a %H:%M}.</div>')
+            # check with the real KPX prices, when they exist for both runs
+            needed = pd.date_range(start, periods=slots, freq=SLOT).union(pd.date_range(baseline, periods=slots, freq=SLOT))
+            if needed.isin(two_days_actual["start"]).all():
+                real = savings(two_days_actual, start, baseline, slots, power)
+                st.caption(f"With the real prices: this run {real['cost']:.0f} {UNIT}, "
+                           f"starting at {when(baseline, day)} {real['base_cost']:.0f} {UNIT}.")
+            else:
+                st.caption("Real KPX prices for this time are not out yet, so there is no check with them.")
         # a counter, not len(log), because cancelled runs are taken out of the log
         st.session_state.setdefault("next_id", 1)
         run = {"#": st.session_state.next_id, "Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",
                f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned", "Manual": "No",
                "slots": slots, "power": power, "deadline": deadline, "quiet": quiet,
-               "saved": round(compare["base_cost"]) - round(cost)}  # same numbers as the text
+               "base_cost": round(compare["base_cost"])}  # for the savings summary (R8)
         other = clash(run, log)
         if other:
             st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}.")
@@ -256,14 +264,16 @@ elif screen == "plan":
 # ---------- Log ----------
 else:
     st.html('<h1 class="ep-title">Decision log</h1><div class="ep-sub">Every plan you accepted, and why</div>')
-    active = log  # cancelled runs are removed, so everything here is planned
+    # savings summary over the planned runs (issue #31, R8); cancelled runs are already removed
+    total = total_savings([{"cost": r[f"Cost ({UNIT})"], "base_cost": r["base_cost"]} for r in log])
     with st.container(key="card_summary"):
-        saved = sum(r.get("saved", 0) for r in active if r["Manual"] == "No")
         st.html(f'<div style="display:flex;justify-content:space-between;color:#FFFFFF">'
-                f'<div><div style="font-size:13px;color:{LIGHT}">Saved today (forecast)</div>'
-                f'<div style="font-size:28px;font-weight:700">{saved} {UNIT}</div></div>'
-                f'<div style="text-align:right"><div style="font-size:13px;color:{LIGHT}">Planned runs</div>'
-                f'<div style="font-size:28px;font-weight:700;color:{AMBER}">{len(active)}</div></div></div>')
+                f'<div><div style="font-size:13px;color:{LIGHT}">Saved (forecast)</div>'
+                f'<div style="font-size:28px;font-weight:700">{total["base_cost"] - total["cost"]} {UNIT}</div></div>'
+                f'<div style="text-align:right"><div style="font-size:13px;color:{LIGHT}">Saving</div>'
+                f'<div style="font-size:28px;font-weight:700;color:{AMBER}">{total["saving_pct"]:.0f} %</div></div></div>'
+                f'<div style="font-size:12px;color:{LIGHT};margin-top:8px">{len(log)} planned · {total["cost"]} {UNIT} '
+                f'instead of {total["base_cost"]} {UNIT} if each started at its earliest time</div>')
     if not log:
         st.html(f'<div style="text-align:center;color:{GREY};font-size:13px;padding:24px 0">'
                 'Runs you accept show up here.</div>')
@@ -280,10 +290,13 @@ else:
             hh, mm = map(int, r["Start"].split(":"))
             t_col, m_col, c_col = st.columns([2, 1, 1], vertical_alignment="bottom")
             new_time = pick_time("Move to", time(hh, mm), f"move_{r['#']}", t_col)
-            # on an overnight run, a time up to the deadline is on the next day
-            move_day = day + timedelta(days=1) if (r["deadline"].date() > day.date()
-                                                   and new_time <= r["deadline"].time()) else day
-            moved, error = move(r, datetime.combine(move_day, new_time), two_days, log)
+            # the new start is the last time with this clock time that still ends by the deadline
+            new_start = datetime.combine(r["deadline"].date(), new_time)
+            if new_start + r["slots"] * SLOT > r["deadline"]:
+                new_start -= timedelta(days=1)
+            moved, error = move(r, new_start, two_days, log)
+            if error is None and new_start < now:
+                moved, error = None, "That time has already passed."
             if m_col.button("Move", key=f"do_move_{r['#']}", disabled=error is not None or moved["Start"] == r["Start"]):
                 log[i] = moved
                 st.rerun()
@@ -292,6 +305,10 @@ else:
                 st.rerun()
             if error:
                 st.caption(error)
+            elif moved["Start"] != r["Start"]:
+                old, new = r[f"Cost ({UNIT})"], moved[f"Cost ({UNIT})"]
+                change = "the same as now" if new == old else f"{abs(new - old)} {UNIT} {'more' if new > old else 'less'} than now"
+                st.caption(f"Moving to {when(new_start, day)}: {new} {UNIT}, {change}.")
 
 # ---------- tab bar ----------
 with st.container(key="nav"):
