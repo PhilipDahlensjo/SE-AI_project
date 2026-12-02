@@ -60,7 +60,7 @@ def click(at, label):
 
 def accept(at):
     click(at, "Accept plan")
-    return at.session_state["log"]
+    return db.list_runs()
 
 
 def test_home_shows_price_now_and_appliances():
@@ -152,11 +152,13 @@ def test_same_appliance_cannot_be_planned_twice_at_once():
     assert next(b for b in at.button if b.label == "Accept plan").disabled
 
 
-def test_cancel_removes_the_run():
+def test_cancel_hides_the_run_but_keeps_it_in_the_database():
     at = open_plan()
     accept(at)
     click(at, "Cancel")
-    assert at.session_state["log"] == []
+    assert [r["Status"] for r in db.list_runs()] == ["Cancelled"]
+    assert "Washing machine</b>" not in html(at)
+    assert "Runs you accept show up here." in html(at)
 
 
 def test_move_shows_the_new_cost_first_and_then_moves():
@@ -165,7 +167,7 @@ def test_move_shows_the_new_cost_first_and_then_moves():
     at.selectbox(key=f"move_{run['#']}").set_value(time(10, 15)).run()
     assert any(c.value.startswith("Moving to 10:15:") for c in at.caption)
     click(at, "Move")
-    moved = at.session_state["log"][0]
+    moved = db.list_runs()[0]
     assert (moved["Start"], moved["Status"], moved["Manual"]) == ("10:15", "Moved", "Yes")
 
 
@@ -186,3 +188,34 @@ def test_add_an_appliance_on_home():
     assert "Heater" in html(at)
     assert math.isclose(db.list_devices()["Heater"][1], 1.5)
 
+
+
+def test_log_is_still_there_after_a_reload():
+    accept(open_plan())
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "mobile.py"), default_timeout=30)
+    at.run()  # a new session, like reloading the page
+    assert "Planned " in html(at)  # the washing machine card shows its planned start
+    at.button(key="tab_log").click().run()
+    assert "Washing machine</b>" in html(at)
+
+
+def test_removing_an_appliance_cancels_its_planned_runs():
+    at = open_plan()
+    accept(at)
+    at.button(key="tab_home").click().run()
+    at.selectbox(key="remove_name").set_value("Washing machine").run()
+    assert any("cancels 1 planned run" in c.value for c in at.caption)
+    at.button(key="remove").click().run()
+    assert not at.exception
+    assert "Washing machine" not in db.list_devices()
+    assert db.list_runs()[0]["Status"] == "Cancelled"
+    assert "Washing machine was removed" in db.list_runs()[0]["Why"]
+
+
+def test_the_last_appliance_cannot_be_removed():
+    db.delete_device("Dryer")
+    db.delete_device("Dishwasher")
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "mobile.py"), default_timeout=30)
+    at.run()
+    at.button(key="remove").click().run()
+    assert "Keep at least one appliance." in [e.value for e in at.error]

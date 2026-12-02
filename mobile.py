@@ -15,10 +15,10 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app.db import add_device, list_devices
+from app.db import add_device, delete_device, list_devices, list_runs, save_run
 from app.explanation import explain
 from app.forecast import current_time, load_actual, load_forecast
-from app.override import clash, move, run_window
+from app.override import cancel, clash, move, run_window
 from app.report import savings, total_savings
 from app.scheduler import cheapest_start, touches_quiet
 
@@ -138,7 +138,6 @@ def pick_time(label, default, key, where=st):
 
 st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="centered")
 st.session_state.setdefault("screen", "home")
-st.session_state.setdefault("log", [])
 screen = st.session_state.screen
 st.html(CSS.replace("{screen}", screen))
 
@@ -155,7 +154,10 @@ try:
 except ValueError as error:
     st.error(str(error))
     st.stop()
-log = st.session_state.log
+# the decision log is read from the database on every rerun, so it survives a reload (R6).
+# Cancelled runs stay in the database as history but are not shown here.
+saved_runs = list_runs()
+log = [r for r in saved_runs if r["Status"] != "Cancelled" and r["deadline"] >= day]
 appliances = list_devices()
 
 # ---------- Home ----------
@@ -187,7 +189,8 @@ if screen == "home":
         for col, name in zip(cols, names[row:row + 2] + ([None] if row + 2 > len(names) else [])):
             with col:
                 if name is None:  # last cell: add a new appliance
-                    with st.popover("＋ Add appliance", use_container_width=True):
+                    with st.popover("＋ Add or remove", use_container_width=True):
+                        st.html('<div class="ep-h2" style="margin:0">Add an appliance</div>')
                         with st.form("add", clear_on_submit=True):
                             new_name = st.text_input("Name")
                             new_type = st.selectbox("Type", TYPES)
@@ -199,6 +202,21 @@ if screen == "home":
                                     st.rerun()
                                 except ValueError as e:
                                     st.error(str(e))
+                        # a removed appliance can't run, so its planned runs are cancelled
+                        st.html('<div class="ep-h2" style="margin:0">Remove an appliance</div>')
+                        remove_name = st.selectbox("Appliance to remove", names, key="remove_name")
+                        doomed = [r for r in log if r["Appliance"] == remove_name]
+                        if doomed:
+                            st.caption(f"This also cancels {len(doomed)} planned run{'s' if len(doomed) > 1 else ''} "
+                                       f"of {remove_name}.")
+                        if st.button(f"Remove {remove_name}", key="remove"):
+                            try:
+                                delete_device(remove_name)
+                                for r in doomed:
+                                    save_run(cancel(r, f"Cancelled: {remove_name} was removed."))
+                                st.rerun()
+                            except ValueError as e:
+                                st.error(str(e))
                     continue
                 minutes, power = appliances[name]
                 planned = [r for r in log if r["Appliance"] == name]
@@ -215,7 +233,8 @@ if screen == "home":
 elif screen == "plan":
     st.html('<h1 class="ep-title" style="font-size:22px">Plan a run</h1>')
     names = list(appliances)
-    st.session_state.setdefault("appliance", names[0])
+    if st.session_state.get("appliance") not in names:  # first time, or the appliance was removed
+        st.session_state.appliance = names[0]
     appliance = st.segmented_control("Appliance", names, key="appliance", label_visibility="collapsed") or names[0]
     default_minutes, power = appliances[appliance]
 
@@ -277,9 +296,8 @@ elif screen == "plan":
                 real = savings(two_days_actual, start, baseline, slots, power)
                 st.caption(f"With the real prices: this run {real['cost']:.0f} {UNIT}, "
                            f"starting at {when(baseline, day)} {real['base_cost']:.0f} {UNIT}.")
-        # a counter, not len(log), because cancelled runs are taken out of the log
-        st.session_state.setdefault("next_id", 1)
-        run = {"#": st.session_state.next_id, "Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",
+        # the next free number, cancelled runs included, so a saved run is never replaced
+        run = {"#": max((r["#"] for r in saved_runs), default=0) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",
                f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned", "Manual": "No",
                "slots": slots, "power": power, "deadline": deadline, "quiet": quiet,
                "base_cost": round(compare["base_cost"])}  # for the savings summary (R8)
@@ -287,8 +305,7 @@ elif screen == "plan":
         if other:
             st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}.")
         if st.button("Accept plan", type="primary", use_container_width=True, disabled=bool(other)):
-            log.append(run)
-            st.session_state.next_id += 1
+            save_run(run)
             go("log")
             st.rerun()
 
@@ -329,10 +346,10 @@ else:
             if error is None and new_start < now:
                 moved, error = None, "That time has already passed."
             if m_col.button("Move", key=f"do_move_{r['#']}", disabled=error is not None or moved["Start"] == r["Start"]):
-                log[i] = moved
+                save_run(moved)
                 st.rerun()
             if c_col.button("Cancel", key=f"cancel_{r['#']}"):
-                log.pop(i)
+                save_run(cancel(r))  # kept in the database as history, no longer shown
                 st.rerun()
             if error:
                 st.caption(error)
