@@ -1,0 +1,278 @@
+"""EnergyPilot as a phone app, a sketch to try out (not the main demo).
+
+Three screens like the design sketch: Home (price today and the appliances),
+Plan (pick the times, see the best start, accept) and Log (accepted runs,
+move or cancel). It uses the same scheduler, forecast, database and override
+code as app.py.
+
+Run: streamlit run mobile.py
+"""
+import base64
+import math
+from datetime import datetime, time, timedelta
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+from app.db import add_device, list_devices
+from app.explanation import explain
+from app.forecast import current_time, load_forecast
+from app.override import cancel, clash, move
+from app.report import savings
+from app.scheduler import cheapest_start, touches_quiet
+
+SLOT = timedelta(minutes=15)
+UNIT = "KRW"
+TIMES = [time(h, m) for h in range(24) for m in (0, 15, 30, 45)]
+TYPES = ["Washing machine", "Dryer", "Dishwasher", "Climate", "Other"]
+AMBER, DARK, GREY, LIGHT = "#E8A33D", "#1B262C", "#5F6B73", "#C9CFD3"
+
+# simple line icons per appliance type, anything else gets the plug
+ICONS = {
+    "Washing machine": '<rect x="4" y="3" width="16" height="18" rx="3"/><circle cx="12" cy="13" r="4.5"/><path d="M7.5 6.5h2"/>',
+    "Dryer": '<rect x="4" y="3" width="16" height="18" rx="3"/><circle cx="12" cy="13" r="4.5"/><path d="M10 12.5c1-1 3-1 4 0"/>',
+    "Dishwasher": '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M4 8h16M8 12v5M12 12v5M16 12v5"/>',
+}
+PLUG = '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>'
+
+CSS = f"""<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif:wght@700&display=swap');
+html, body, [data-testid='stAppViewContainer'], .stApp {{background: #F4F5F7; font-family: 'Noto Sans', sans-serif;}}
+header[data-testid='stHeader'], footer, [data-testid='stToolbar'] {{display: none;}}
+.block-container {{max-width: 420px; padding: 28px 18px 110px;}}
+/* keep columns side by side on a phone, Streamlit stacks them below 640 px */
+[data-testid='stHorizontalBlock'] {{flex-wrap: nowrap !important; gap: 10px;}}
+[data-testid='stColumn'] {{min-width: 0 !important; flex: 1 1 0 !important; width: auto !important;}}
+h1.ep-title {{font-family: 'Noto Serif', Georgia, serif; font-size: 28px; margin: 0; color: {DARK}; padding: 0;}}
+.ep-sub {{color: {GREY}; font-size: 14px; margin-top: 2px;}}
+.ep-label {{color: {GREY}; font-size: 13px; font-weight: 500;}}
+.ep-pill {{display: inline-block; font-size: 12px; font-weight: 600; color: #8A4B00; background: #FBEBD3;
+          padding: 4px 10px; border-radius: 12px;}}
+.ep-good {{color: #1F6B3A; background: #E3F2E8;}}
+.ep-off {{color: #3D4950; background: #E6E9EC;}}
+.ep-h2 {{font-size: 16px; font-weight: 600; color: {DARK}; margin: 6px 0 -4px;}}
+/* white rounded cards: every container whose key starts with card */
+[class*='st-key-card'] {{background: #FFFFFF; border-radius: 18px; padding: 16px; border: none;}}
+.st-key-card_best {{border: 1.5px solid {AMBER};}}
+.st-key-card_summary {{background: {DARK};}}
+/* pill buttons; the primary one is the amber call to action */
+.stButton button, .stFormSubmitButton button, [data-testid='stPopover'] button {{border-radius: 22px; min-height: 40px;
+          font-weight: 600;}}
+.stButton button[kind='primary'] {{background: {AMBER}; border: none; color: {DARK}; min-height: 52px;
+          border-radius: 26px; font-size: 16px;}}
+/* bottom tab bar fixed to the screen */
+.st-key-nav {{position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 420px;
+          background: #FFFFFF; border-top: 1px solid #E6E9EC; padding: 8px 18px 18px; z-index: 100;}}
+.st-key-nav .stButton button {{border: none; background: transparent; color: {GREY}; font-weight: 500;}}
+.st-key-nav_{{screen}} .stButton button, .st-key-nav_{{screen}} button {{color: {DARK}; font-weight: 700;}}
+/* lists open and close with a click anywhere in the box, no text cursor */
+[data-testid='stSelectbox'] :is(input, button) {{cursor: pointer; caret-color: transparent;}}
+[data-testid='stSelectbox'] [role='group'] {{position: relative;}}
+[data-testid='stSelectbox'] input {{pointer-events: none;}}
+[data-testid='stSelectbox'] button[aria-haspopup='listbox'] {{position: absolute; inset: 0; width: 100%; display: flex;
+          justify-content: flex-end; align-items: center; padding-right: 0.5rem; background: transparent; border: none;}}
+</style>"""
+
+
+def icon(kind, size=30):
+    path = ICONS.get(kind, PLUG)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{DARK}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{path}</svg>')
+    # st.html removes inline svg, so it goes in as an image
+    return f'<img alt="" width="{size}" height="{size}" src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}">'
+
+
+
+def go(screen, appliance=None):
+    st.session_state.screen = screen
+    if appliance:
+        st.session_state.appliance = appliance
+
+
+def pick_time(label, default, key, where=st):
+    return where.selectbox(label, TIMES, index=TIMES.index(default), format_func=lambda t: f"{t:%H:%M}", key=key)
+
+
+def bars(prices, highlight, height):
+    """Small bar chart with no axes, the highlighted slots in amber."""
+    data = prices.assign(hot=prices["start"].map(highlight))
+    return alt.Chart(data).mark_bar(cornerRadius=2).encode(
+        x=alt.X("start:T", axis=None),
+        y=alt.Y("price:Q", axis=None, scale=alt.Scale(zero=True)),
+        color=alt.Color("hot:N", scale=alt.Scale(domain=[True, False], range=[AMBER, LIGHT]), legend=None),
+        tooltip=[alt.Tooltip("start:T", title="Time", format="%H:%M"), alt.Tooltip("price:Q", title=f"{UNIT}/kWh", format=".0f")],
+    ).properties(height=height).configure_view(stroke=None)
+
+
+st.set_page_config(page_title="EnergyPilot", page_icon="⚡", layout="centered")
+st.session_state.setdefault("screen", "home")
+st.session_state.setdefault("log", [])
+screen = st.session_state.screen
+st.html(CSS.replace("{screen}", screen))
+
+now = current_time().floor("s")
+day = now.normalize()
+try:
+    prices, method = st.cache_data(load_forecast, ttl=300)(day)
+except ValueError as error:
+    st.error(str(error))
+    st.stop()
+log = st.session_state.log
+appliances = list_devices()
+
+# ---------- Home ----------
+if screen == "home":
+    st.html(f'<h1 class="ep-title">EnergyPilot</h1><div class="ep-sub">{day:%A, %b %-d} · Korea</div>')
+
+    with st.container(key="card_price"):
+        price_now = prices.loc[prices["start"] <= now, "price"].iloc[-1]
+        expensive = price_now > prices["price"].median()
+        tag = '<span class="ep-pill">Expensive now</span>' if expensive else '<span class="ep-pill ep-good">Cheap now</span>'
+        st.html(f'<div style="display:flex;justify-content:space-between;align-items:flex-start">'
+                f'<div><div class="ep-label">Price now</div><div style="font-size:32px;font-weight:700">{price_now:.0f} '
+                f'<span style="font-size:14px;font-weight:400;color:{GREY}">{UNIT}/kWh</span></div></div>{tag}</div>')
+        # the cheapest 2 hours that are still ahead today
+        ahead = prices[prices["start"] >= now.floor(SLOT)].reset_index(drop=True)
+        cheap = cheapest_start(ahead, 8, day + timedelta(days=1)) if len(ahead) >= 8 else None
+        window = (cheap[0], cheap[0] + 8 * SLOT) if cheap else None
+        hourly = prices.groupby(prices["start"].dt.floor("h"), as_index=False)["price"].mean()
+        st.altair_chart(bars(hourly, lambda t: bool(window) and window[0] <= t + timedelta(minutes=59) and t < window[1], 80),
+                        use_container_width=True)
+        if window:
+            st.html(f'<div style="font-size:13px"><span style="display:inline-block;width:10px;height:10px;'
+                    f'border-radius:3px;background:{AMBER};margin-right:6px"></span>Cheapest 2 hours left today: '
+                    f'<b>{window[0]:%H:%M} – {window[1]:%H:%M}</b></div>')
+        st.caption(f"Forecast: {method}. Wholesale prices, so costs are estimates.")
+
+    st.html('<div class="ep-h2">Appliances</div>')
+    names = list(appliances)
+    for row in range(0, len(names) + 1, 2):
+        cols = st.columns(2)
+        for col, name in zip(cols, names[row:row + 2] + ([None] if row + 2 > len(names) else [])):
+            with col:
+                if name is None:  # last cell: add a new appliance
+                    with st.popover("＋ Add appliance", use_container_width=True):
+                        with st.form("add", clear_on_submit=True):
+                            new_name = st.text_input("Name")
+                            new_type = st.selectbox("Type", TYPES)
+                            new_power = st.number_input("Power (W)", 1, 10000, 1000, step=100)
+                            new_cycle = st.number_input("Cycle (minutes)", 15, 600, 60, step=15)
+                            if st.form_submit_button("Add"):
+                                try:
+                                    add_device(new_name, new_type, new_power, new_cycle)
+                                    st.rerun()
+                                except ValueError as e:
+                                    st.error(str(e))
+                    continue
+                minutes, power = appliances[name]
+                planned = [r for r in log if r["Appliance"] == name and r["Status"] != "Cancelled"]
+                with st.container(key=f"card_app_{row}_{name.replace(' ', '_')}"):
+                    st.html(f'<div style="font-size:15px;font-weight:600">{name}</div>'
+                            f'<div class="ep-label" style="font-size:12px">{minutes} min · {power:g} kW</div>'
+                            f'<div style="margin-top:10px">{icon(name)}</div>')
+                    if planned:
+                        st.html(f'<span class="ep-pill">Planned {planned[-1]["Start"]}</span>')
+                    else:
+                        st.button("Plan", key=f"plan_{name}", on_click=go, args=("plan", name), type="secondary")
+
+# ---------- Plan ----------
+elif screen == "plan":
+    st.html('<h1 class="ep-title" style="font-size:22px">Plan a run</h1>')
+    names = list(appliances)
+    st.session_state.setdefault("appliance", names[0])
+    appliance = st.segmented_control("Appliance", names, key="appliance", label_visibility="collapsed") or names[0]
+    default_minutes, power = appliances[appliance]
+
+    with st.container(key="card_form"):
+        run_minutes = st.number_input("Run time (minutes)", 15, 600, default_minutes, step=15, key=f"minutes_{appliance}")
+        a, b = st.columns(2)
+        earliest_time = pick_time("Start no earlier than", time(17, 0), "earliest", a)
+        deadline_time = pick_time("Done by", time(23, 45), "deadline", b)
+        quiet = None
+        if st.toggle("Quiet hours"):
+            a, b = st.columns(2)
+            quiet = (pick_time("From", time(22, 0), "quiet_from", a), pick_time("Until", time(6, 0), "quiet_until", b))
+
+    earliest = datetime.combine(day, earliest_time)
+    deadline = datetime.combine(day, deadline_time)
+    allowed = prices[prices["start"] >= earliest].reset_index(drop=True)
+    slots = math.ceil(run_minutes / 15)
+    result = cheapest_start(allowed, slots, deadline, quiet) if deadline > earliest else None
+    if result is None:
+        st.error("Nothing fits. Pick a later Done by time, a shorter run or fewer quiet hours.")
+    else:
+        start, cost_1kw = result
+        end = start + slots * SLOT
+        cost = cost_1kw * power
+        baseline = next(s for s in allowed["start"] if not touches_quiet(s, slots, quiet))
+        compare = savings(allowed, start, baseline, slots, power)
+        text = explain(appliance, allowed, start, baseline, slots, power)
+        with st.container(key="card_best"):
+            tag = (f'<span class="ep-pill ep-good">{compare["saving_pct"]:.0f} % cheaper</span>'
+                   if compare["saving_pct"] >= 1 else '<span class="ep-pill">Already the cheapest</span>')
+            st.html(f'<div style="display:flex;justify-content:space-between;align-items:flex-start">'
+                    f'<div><div style="font-size:12px;font-weight:600;color:#8A4B00;letter-spacing:.6px">BEST TIME</div>'
+                    f'<div style="font-size:30px;font-weight:700">{start:%H:%M} <span style="font-size:15px;'
+                    f'font-weight:500;color:{GREY}">– {end:%H:%M}</span></div></div>'
+                    f'<div style="text-align:right"><div style="font-size:20px;font-weight:700">{cost:.0f} {UNIT}</div>'
+                    f'{tag}</div></div>')
+            window = allowed[allowed["start"] < deadline]
+            st.altair_chart(bars(window, lambda t: start <= t < end, 56), use_container_width=True)
+            st.html(f'<div style="font-size:13px;line-height:1.5;color:#3D4950">{text}</div>')
+        run = {"#": len(log) + 1, "Appliance": appliance, "Start": f"{start:%H:%M}", "End": f"{end:%H:%M}",
+               f"Cost ({UNIT})": round(cost), "Why": text, "Status": "Planned", "Manual": "No",
+               "slots": slots, "power": power, "deadline": deadline, "quiet": quiet,
+               "saved": round(compare["base_cost"]) - round(cost)}  # same numbers as the text
+        other = clash(run, log)
+        if other:
+            st.warning(f"{appliance} is already planned {other['Start']}–{other['End']}.")
+        if st.button("Accept plan", type="primary", use_container_width=True, disabled=bool(other)):
+            log.append(run)
+            go("log")
+            st.rerun()
+
+# ---------- Log ----------
+else:
+    st.html('<h1 class="ep-title">Decision log</h1><div class="ep-sub">Every plan you accepted, and why</div>')
+    active = [r for r in log if r["Status"] != "Cancelled"]
+    with st.container(key="card_summary"):
+        saved = sum(r.get("saved", 0) for r in active if r["Manual"] == "No")
+        st.html(f'<div style="display:flex;justify-content:space-between;color:#FFFFFF">'
+                f'<div><div style="font-size:13px;color:{LIGHT}">Saved today (forecast)</div>'
+                f'<div style="font-size:28px;font-weight:700">{saved} {UNIT}</div></div>'
+                f'<div style="text-align:right"><div style="font-size:13px;color:{LIGHT}">Planned runs</div>'
+                f'<div style="font-size:28px;font-weight:700;color:{AMBER}">{len(active)}</div></div></div>')
+    if not log:
+        st.html(f'<div style="text-align:center;color:{GREY};font-size:13px;padding:24px 0">'
+                'Runs you accept show up here.</div>')
+    for i, r in reversed(list(enumerate(log))):
+        with st.container(key=f"card_run_{i}"):
+            tag = "ep-pill ep-off" if r["Status"] == "Cancelled" else "ep-pill"
+            st.html(f'<div style="display:flex;gap:12px;align-items:center">'
+                    f'<div style="width:44px;height:44px;border-radius:14px;background:#FBEBD3;display:flex;'
+                    f'align-items:center;justify-content:center">{icon(r["Appliance"], 24)}</div>'
+                    f'<div style="flex:1"><div style="display:flex;justify-content:space-between">'
+                    f'<b>{r["Appliance"]}</b><span class="{tag}">{r["Status"]}</span></div>'
+                    f'<div class="ep-label">{r["Start"]} – {r["End"]} · {r[f"Cost ({UNIT})"]} {UNIT}</div></div></div>'
+                    f'<div style="font-size:13px;color:#3D4950;background:#F6F7F8;border-radius:12px;'
+                    f'padding:10px 12px;margin-top:10px">{r["Why"]}</div>')
+            if r["Status"] != "Cancelled":
+                hh, mm = map(int, r["Start"].split(":"))
+                t_col, m_col, c_col = st.columns([2, 1, 1], vertical_alignment="bottom")
+                new_time = pick_time("Move to", time(hh, mm), f"move_{r['#']}", t_col)
+                moved, error = move(r, datetime.combine(day, new_time), prices, log)
+                if m_col.button("Move", key=f"do_move_{i}", disabled=error is not None or moved["Start"] == r["Start"]):
+                    log[i] = moved
+                    st.rerun()
+                if c_col.button("Cancel", key=f"cancel_{i}"):
+                    log[i] = cancel(r)
+                    st.rerun()
+                if error:
+                    st.caption(error)
+
+# ---------- tab bar ----------
+with st.container(key="nav"):
+    for col, (name, label) in zip(st.columns(3), [("home", "⌂  Home"), ("plan", "◷  Plan"), ("log", "☰  Log")]):
+        with col.container(key=f"nav_{name}"):
+            st.button(label, key=f"tab_{name}", on_click=go, args=(name,), use_container_width=True)
