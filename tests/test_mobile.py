@@ -8,7 +8,6 @@ import math
 import sys
 from datetime import datetime, time
 from pathlib import Path
-from shutil import copyfile
 
 import pandas as pd
 import pytest
@@ -25,7 +24,9 @@ DAY = pd.Timestamp("2026-11-16")
 @pytest.fixture(scope="module")
 def kpx_prices(tmp_path_factory):
     path = tmp_path_factory.mktemp("kpx") / forecast.PRICES.name
-    copyfile(forecast.PRICES, path)
+    # only prices up to Nov 16, so the tests don't change when newer prices are added
+    prices = pd.read_csv(forecast.PRICES)
+    prices[prices["start"] < "2026-11-17"].to_csv(path, index=False)
     return path
 
 
