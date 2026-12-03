@@ -179,6 +179,18 @@ def test_move_to_a_time_that_has_passed_is_refused():
     assert next(b for b in at.button if b.label == "Move").disabled
 
 
+def test_move_to_a_time_that_rolls_back_to_yesterday_is_refused():
+    run = accept(open_plan())[0]
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "mobile.py"), default_timeout=30)
+    at.run()
+    at.button(key="tab_log").click().run()
+    at.selectbox(key=f"move_{run['#']}").set_value(run["deadline"].time()).run()
+    assert not at.exception
+    assert any("already passed" in c.value for c in at.caption)
+    assert at.button(key=f"do_move_{run['#']}").disabled
+    assert db.list_runs() == [run]
+
+
 def test_add_an_appliance_on_home():
     at = AppTest.from_file(str(Path(__file__).parents[1] / "mobile.py"), default_timeout=30)
     at.run()

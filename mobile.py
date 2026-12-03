@@ -342,9 +342,10 @@ else:
             new_start = datetime.combine(r["deadline"].date(), new_time)
             if new_start + r["slots"] * SLOT > r["deadline"]:
                 new_start -= timedelta(days=1)
-            moved, error = move(r, new_start, two_days, log)
-            if error is None and new_start < now:
+            if new_start < now:
                 moved, error = None, "That time has already passed."
+            else:
+                moved, error = move(r, new_start, two_days, log)
             if m_col.button("Move", key=f"do_move_{r['#']}", disabled=error is not None or moved["Start"] == r["Start"]):
                 save_run(moved)
                 st.rerun()
