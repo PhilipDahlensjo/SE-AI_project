@@ -14,7 +14,7 @@
 - [V. Related Work](#v-related-work)
 - [VI. Conclusion: Discussion](#vi-conclusion-discussion)
 
-**Video or audio recording:** Link pending.
+**Video recording:** https://youtu.be/NqiOY3gxA-Q
 
 ## Final product
 
