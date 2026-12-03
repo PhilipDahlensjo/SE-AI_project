@@ -75,7 +75,7 @@ The price backtest uses South Korean mainland wholesale electricity prices from 
 
 | Dataset | Coverage | Fields |
 |---|---|---|
-| [KPX hourly System Marginal Price (SMP), converted to 15-minute slots](ai/data/kpx/prices_15min.csv) | Mainland South Korea, January 1, 2024 to November 16, 2026, with 100,896 slots | The `start` column gives the beginning of each slot and `price` gives the wholesale SMP in KRW/kWh. |
+| [KPX hourly System Marginal Price (SMP), converted to 15-minute slots](ai/data/kpx/prices_15min.csv) | Mainland South Korea, January 1, 2024 to December 2, 2026, with 102,432 slots | The `start` column gives the beginning of each slot and `price` gives the wholesale SMP in KRW/kWh. |
 
 For the **price forecast**, we use wholesale SMP as the target. The conversion script reads the hourly KPX export from EPSIS and copies each hourly value into the four 15-minute slots within that hour. The backtest forecasts and evaluates at the source's hourly resolution. [KPX conversion script](ai/convert_kpx.py)
 

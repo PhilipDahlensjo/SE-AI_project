@@ -38,8 +38,9 @@ for LG is on **Dec. 11, 2026**.
   and uses those forecasts to schedule appliances and estimate savings.
 - Price data: South Korean wholesale System Marginal Price (SMP) from KPX/EPSIS, in
   `ai/convert_kpx.py` and `ai/data/kpx/prices_15min.csv` (`start`, `price` in KRW/kWh) on `main`.
-  The file ends on Nov. 16, 2026, so the demo replays that day (`app/forecast.py`).
-  The CSV covers January 2024 to November 2026. The converter copies each observed hourly rate into its
+  The file ends on Dec. 2, 2026. The demo uses today's date in Korea and forecasts across the gap after
+  the last price (`app/forecast.py`). The tests use a copy cut after Nov. 16, so new prices don't break them.
+  The CSV covers January 2024 to December 2026. The converter copies each observed hourly rate into its
   four quarter-hour slots for the scheduler. Use hourly observations to forecast the next 24 hours and
   repeat each forecast value across its four scheduler slots.
 - Model candidates: Chronos-2 is the suggested first pretrained model to test, with TimesFM 2.5 and
