@@ -86,9 +86,12 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
 - Docs: `README.md` (AI course blog), `main.tex` + `EnergyPilot_A_B.pdf` (SE documents), `AGENTS.md`
   (`CLAUDE.md` only imports this file, so edit `AGENTS.md`). Don't move `main.tex` without asking the group.
 - Code (status Nov. 26):
-  - `app.py` – Streamlit demo page (Jasmin, R1/R2/R7): pick appliance and deadline, press Plan, see start time,
-    explanation and price chart, press Accept to add the run to the decision log (saved in SQLite, kept after a reload),
-    then cancel or move a run in the log. An "Add appliance" form saves new appliances in the database.
+  - `app.py` – Streamlit demo page laid out like a phone app (R1/R2/R7, replaced the first page in #57).
+    Home shows the price now, the cheapest 2 hours in the next 12 and the appliances (add or remove them there).
+    Plan: pick appliance, run time, earliest start and deadline (the next time it comes, so 23:00 → 07:00 is
+    overnight), see the cheapest start, cost, saving, price bars and explanation, then Accept. Log: the accepted
+    runs (saved in SQLite, kept after a reload) with the total saving; move or cancel a run there.
+    Cancelled runs are kept in the database with status "Cancelled" but hidden in the log.
   - `app/db.py` – `add_device(name, type, power_w, cycle_min)`, `delete_device(name)` and `list_devices()` (Jasmin, R1, #44).
     SQLite file `energypilot.db` in the repo root (not committed), with a `device` table that starts with the
     three demo appliances. The last appliance cannot be deleted. `list_devices()` returns `{name: (cycle_min, power_kw)}`.
