@@ -95,7 +95,7 @@ The price backtest uses South Korean mainland wholesale electricity prices from 
 
 For the **price forecast**, we use wholesale SMP as the target. The conversion script reads the hourly KPX export from EPSIS and copies each hourly value into the four 15-minute slots within that hour. The backtest forecasts and evaluates at the source's hourly resolution. [KPX conversion script](ai/convert_kpx.py)
 
-**Why the scheduler uses 15-minute slots.** The demo scheduler checks appliance start times in quarter-hour steps and requires each run to finish by its deadline. Quiet hours are part of the specification and are pending in the demo. A 45-minute wash starting at 15:45 uses the 15:00 hourly rate for its first slot and the 16:00 hourly rate for its next two slots. The scheduler multiplies each slot's rate (KRW/kWh) by the energy used in that slot (power in kW × 0.25 hours), then adds the slot costs. [EnergyPilot specification](EnergyPilot_A_B.pdf)
+**Why the scheduler uses 15-minute slots.** The demo scheduler checks appliance start times in quarter-hour steps and requires each run to finish by its deadline. Quiet hours are part of the specification and are pending in the demo. A 45-minute wash starting at 15:45 uses the 15:00 hourly rate for its first slot and the 16:00 hourly rate for its next two slots. The scheduler multiplies each slot's rate (KRW/kWh) by the energy used in that slot (power in kW × 0.25 hours), then adds the slot costs. [EnergyPilot specification](EnergyPilot_reports.pdf)
 
 The scheduling demo uses KPX wholesale prices to estimate the cost of simulated appliance runs in KRW. Retail savings would depend on the customer's tariff and appliance use.
 
