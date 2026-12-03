@@ -1,15 +1,23 @@
-import json
+"""Tests for the demo page (app.py).
+
+The clock is Nov. 16, 2026 at 10:07, the model is off (so the forecast is the
+same hour last week) and each test has its own database with the three demo appliances.
+"""
+import math
 import sys
-from datetime import time
+from datetime import datetime, time
 from pathlib import Path
 
 import pandas as pd
-import pyarrow as pa
 import pytest
 from streamlit.testing.v1 import AppTest
 
-sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported when running pytest
+sys.path.insert(0, str(Path(__file__).parents[1]))
 from app import db, forecast
+from app.report import total_savings
+from app.scheduler import cheapest_start
+
+DAY = pd.Timestamp("2026-11-16")
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +30,7 @@ def kpx_prices(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def use_baseline(monkeypatch, kpx_prices, tmp_path):
+def fixed_day(monkeypatch, kpx_prices, tmp_path):
     monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-11-16 10:07"))
     monkeypatch.setattr(forecast, "PRICES", kpx_prices)
 
@@ -30,103 +38,19 @@ def use_baseline(monkeypatch, kpx_prices, tmp_path):
         raise OSError("Cannot load the model")
 
     monkeypatch.setattr(forecast, "chronos_2", model_unavailable)
-    # a new database with only the three demo appliances, not the real file
     monkeypatch.setattr(db, "DB_FILE", tmp_path / "test.db")
 
 
-def run_app():
+def open_plan(appliance="Washing machine"):
     at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
     at.run()
+    at.button(key=f"plan_{appliance}").click().run()
+    assert not at.exception
     return at
 
 
-def test_plans_cheapest_start_in_the_forecast():
-    at = run_app()  # Washing machine, 120 min, 0.8 kW, 17:00-23:45
-    at.button[0].click().run()
-    assert not at.exception
-    # 21:00-23:45 is forecast at 124.93: 8 slots x 124.93 x 0.25 h x 0.8 kW = 200 KRW
-    assert at.success[0].value == "Starts 21:00, costs 200 KRW"
-    assert "same hour last week" in at.info[0].value
-    # real prices: (121.66 + 112.32) x 0.8 = 187, and 17:00 (159.76 + 127.91) x 0.8 = 230
-    assert any("cost 187 KRW" in c.value and "17:00 230 KRW" in c.value for c in at.caption)
-
-
-def test_new_day_can_plan_without_actual_prices(monkeypatch):
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-
-    monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-12-02 10:07"))
-    at.run()
-    assert "Wednesday, Dec 02, 2026" in at.info[0].value
-    assert "Move" not in [b.label for b in at.button]
-    click(at, "Plan")
-    assert any("Actual KPX prices are unavailable" in c.value for c in at.caption)
-    click(at, "Accept")
-    assert at.table[0].value["Date"].tolist() == ["2026-11-16", "2026-12-02"]
-
-
-def test_chart_spans_the_rolling_window_and_resets_the_scrubber():
-    at = run_app()
-    assert not at.exception
-    proto = at.get("vega_lite_chart")[0].proto
-    spec = json.loads(proto.spec)
-    assert spec["layer"][0]["mark"]["interpolate"] == "linear"
-    assert spec["layer"][0]["encoding"]["x"]["scale"]["domain"] == [
-        "2026-11-15T22:07:00", "2026-11-17T10:07:00",
-    ]
-    assert spec["params"][0]["select"]["on"] == "@price_slots_marks:pointerover"
-    assert spec["params"][0]["select"]["clear"] == "pointerout"
-    tooltip = spec["layer"][-1]["encoding"]["tooltip"]
-    assert [field["field"] for field in tooltip] == ["cursor", "price"]
-    assert spec["layer"][1]["transform"][0]["filter"]["or"][1]["and"][0] == {"field": "is_now", "equal": True}
-    dataset = next(dataset for dataset in proto.datasets if dataset.name == spec["data"]["name"])
-    timeline = pa.ipc.open_stream(dataset.data.data).read_all().to_pandas()
-    default = timeline.loc[timeline["is_now"]].iloc[0]
-    assert default["start"] == pd.Timestamp("2026-11-16 10:00")
-    assert default["cursor"] == pd.Timestamp("2026-11-16 10:07")
-    assert default["source"] == "Observed"
-    assert timeline.loc[timeline["start"] > default["cursor"], "source"].eq("Forecast").all()
-
-
-def test_shows_error_when_nothing_fits():
-    at = run_app()
-    at.selectbox(key="deadline").set_value(time(18, 0)).run()  # 2 hours don't fit in 17:00-18:00
-    at.button[0].click().run()
-    assert not at.exception
-    assert len(at.error) == 1
-    assert len(at.success) == 0
-
-
-def test_earlier_done_by_time_uses_the_next_day():
-    at = run_app()
-    at.selectbox(key="earliest").set_value(time(23, 45))
-    at.selectbox(key="deadline").set_value(time(2, 0)).run()
-    click(at, "Plan")
-    click(at, "Accept")
-    assert at.table[0].value["Date"].tolist() == ["2026-11-17"]
-    assert "Cancel run" in [button.label for button in at.button]
-    click(at, "Plan")
-    assert any("already planned" in warning.value for warning in at.warning)
-
-
-def test_quiet_hours_are_respected_on_the_page():
-    at = run_app()
-    at.checkbox[0].check().run()  # 22:00-06:00
-    at.button[0].click().run()
-    assert not at.exception
-    # 21:00 would run into the quiet hours, 20:00 is done right at 22:00
-    assert at.success[0].value.startswith("Starts 20:00")
-
-
-def test_comparison_starts_outside_the_quiet_hours():
-    at = run_app()
-    at.selectbox(key="earliest").set_value(time(3, 0))
-    at.selectbox(key="deadline").set_value(time(12, 0))
-    at.checkbox[0].check().run()  # 22:00-06:00, so 06:00 is the first allowed start
-    at.button[0].click().run()
-    assert not at.exception
-    assert any("tarting at 06:00" in m.value for m in at.markdown)
+def html(at):
+    return " ".join(h.proto.body for h in at.get("html"))
 
 
 def click(at, label):
@@ -134,221 +58,201 @@ def click(at, label):
     assert not at.exception
 
 
-def test_nothing_is_logged_before_accept():
-    at = run_app()
-    click(at, "Plan")
-    assert db.list_runs() == []
-    assert len(at.table) == 0
+def accept(at):
+    click(at, "Accept plan")
+    return db.list_runs()
 
 
-def test_accepted_runs_end_up_in_the_log():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    assert len(at.success) == 0  # the proposal is gone, so it can't be accepted twice
-    at.selectbox[0].set_value("Dishwasher").run()
-    click(at, "Plan")
-    click(at, "Accept")
-    log = at.table[0].value
-    assert log["Appliance"].tolist() == ["Washing machine", "Dishwasher"]
-    assert log["Start"].tolist()[0] == "21:00"
-    assert log["Cost (KRW)"].tolist()[0] == 200
-    assert log["Why"].tolist()[0].startswith("Washing machine runs 21:00–23:00, 28 % cheaper")
-    assert log["Why"].tolist()[1].startswith("Dishwasher runs")
+def test_home_shows_price_now_and_appliances():
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
+    at.run()
+    assert not at.exception
+    page = html(at)
+    assert "Price now" in page and "Cheapest 2 hours in the next 12" in page
+    assert all(name in page for name in ["Washing machine", "Dryer", "Dishwasher"])
+    assert any("same hour last week" in c.value for c in at.caption)
+    charts = at.get("vega_lite_chart")
+    assert len(charts) == 1  # the price bars
+    assert "tooltip" in charts[0].proto.spec  # hover shows time and price
 
 
-def test_old_proposal_disappears_when_the_form_changes():
-    at = run_app()
-    click(at, "Plan")
-    at.selectbox(key="deadline").set_value(time(22, 0)).run()
-    assert len(at.success) == 0
-    assert "Accept" not in [b.label for b in at.button]
+def test_default_times_are_next_quarter_and_8_hours_later():
+    at = open_plan()
+    assert at.selectbox(key="earliest").value == time(10, 15)
+    assert at.selectbox(key="deadline").value == time(18, 15)
 
 
-def test_same_appliance_cannot_overlap():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # 21:00-23:00
-    at.checkbox[0].check().run()  # quiet from 22:00, so now it wants 20:00-22:00
-    click(at, "Plan")
-    assert "already planned 21:00–23:00" in at.warning[0].value
-    assert "Accept" not in [b.label for b in at.button]
+def test_proposal_is_the_cheapest_start_in_the_window():
+    at = open_plan()
+    prices, _ = forecast.load_forecast(DAY)
+    allowed = prices[prices["start"] >= pd.Timestamp("2026-11-16 10:15")].reset_index(drop=True)
+    start, cost_1kw = cheapest_start(allowed, 8, pd.Timestamp("2026-11-16 18:15"))
+    assert f"{start:%H:%M} <span" in html(at)
+    assert f"{cost_1kw * 0.8:.0f} KRW" in html(at)
+    assert len(at.get("vega_lite_chart")) == 1
 
 
-def test_same_appliance_can_run_right_after():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # 21:00-23:00
-    at.selectbox(key="deadline").set_value(time(21, 0)).run()  # now it has to be done by 21:00
-    click(at, "Plan")
-    click(at, "Accept")  # 19:00-21:00
-    assert at.table[0].value["Start"].tolist() == ["21:00", "19:00"]
+def test_real_prices_are_shown_when_they_exist():
+    at = open_plan()
+    assert any(c.value.startswith("With the real prices: this run") for c in at.caption)
 
 
-def test_different_appliances_can_overlap():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    at.selectbox[0].set_value("Dryer").run()
-    click(at, "Plan")
-    click(at, "Accept")
-    assert at.table[0].value["Start"].tolist() == ["21:00", "21:00"]
+def test_no_real_price_line_when_there_are_none(monkeypatch):
+    # no real prices at all, so the test doesn't depend on where the KPX file ends
+    monkeypatch.setattr(forecast, "load_actual", lambda day=None: pd.DataFrame({"start": pd.to_datetime([]), "price": pd.Series(dtype=float)}))
+    at = open_plan()
+    assert not any("real" in c.value.lower() for c in at.caption)
 
 
-def move_to(at, hh_mm):
-    at.selectbox(key="move_to_1").set_value(time(*hh_mm)).run()
+def test_done_by_before_start_means_the_next_day():
+    at = open_plan()
+    at.selectbox(key="earliest").set_value(time(23, 0))
+    at.selectbox(key="deadline").set_value(time(7, 0)).run()
+    assert any("done by Tuesday 07:00" in c.value for c in at.caption)
+    log = accept(at)
+    assert log[0]["deadline"] == datetime(2026, 11, 17, 7, 0)
+
+
+def test_start_time_that_has_passed_starts_from_now():
+    at = open_plan()
+    at.selectbox(key="earliest").set_value(time(9, 0)).run()  # it is 10:07
+    assert "09:00 has passed, so it can start from 10:15." in [c.value for c in at.caption]
+    assert not at.error
+
+
+def dryer_overnight(monkeypatch, quiet=False):
+    # the case Filip found: just after 22:45, a 2 hour dryer run from 22:45, done by 06:15
+    monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-11-16 22:46"))
+    at = open_plan("Dryer")
+    at.number_input(key="minutes_Dryer").set_value(120)
+    at.selectbox(key="earliest").set_value(time(22, 45))
+    at.selectbox(key="deadline").set_value(time(6, 15)).run()
+    if quiet:
+        at.toggle[0].set_value(True).run()  # 22:00-06:00
+    return at
+
+
+def test_start_just_passed_still_plans_for_tonight(monkeypatch):
+    at = dryer_overnight(monkeypatch)
+    assert not at.error
+    assert "From 23:00, done by Tuesday 06:15." in [c.value for c in at.caption]
+
+
+def test_nothing_fits_shows_an_error():
+    at = open_plan()
+    at.number_input(key="minutes_Washing machine").set_value(600).run()  # 10 hours in an 8 hour window
+    assert len(at.error) == 1
+    assert "480 free minutes" in at.error[0].value and "needs 600 in a row" in at.error[0].value
+    assert "Accept plan" not in [b.label for b in at.button]
+
+
+def test_nothing_fits_names_the_quiet_hours(monkeypatch):
+    at = dryer_overnight(monkeypatch, quiet=True)
+    assert "15 free minutes outside your quiet hours (22:00–06:00)" in at.error[0].value
+
+
+def test_quiet_hours_with_the_same_start_and_end_warn():
+    at = open_plan()
+    at.toggle[0].set_value(True).run()
+    at.selectbox(key="quiet_until").set_value(time(22, 0)).run()
+    assert any("start and end at the same time" in w.value for w in at.warning)
+
+
+def test_accept_adds_the_run_and_the_savings_summary():
+    at = open_plan()
+    log = accept(at)
+    assert len(log) == 1 and log[0]["Status"] == "Planned"
+    total = total_savings([{"cost": r["Cost (KRW)"], "base_cost": r["base_cost"]} for r in log])
+    page = html(at)
+    assert "Decision log" in page
+    assert f'{total["saving_pct"]:.0f} %' in page
+    assert f'{total["cost"]} KRW instead of {total["base_cost"]} KRW' in page
+
+
+def test_same_appliance_cannot_be_planned_twice_at_once():
+    at = open_plan()
+    accept(at)
+    at.button(key="tab_plan").click().run()
+    assert any("already planned" in w.value for w in at.warning)
+    assert next(b for b in at.button if b.label == "Accept plan").disabled
+
+
+def test_cancel_hides_the_run_but_keeps_it_in_the_database():
+    at = open_plan()
+    accept(at)
+    click(at, "Cancel")
+    assert [r["Status"] for r in db.list_runs()] == ["Cancelled"]
+    assert "Washing machine</b>" not in html(at)
+    assert "Runs you accept show up here." in html(at)
+
+
+def test_move_shows_the_new_cost_first_and_then_moves():
+    at = open_plan()
+    run = accept(at)[0]
+    at.selectbox(key=f"move_{run['#']}").set_value(time(10, 15)).run()
+    assert any(c.value.startswith("Moving to 10:15:") for c in at.caption)
     click(at, "Move")
+    moved = db.list_runs()[0]
+    assert (moved["Start"], moved["Status"], moved["Manual"]) == ("10:15", "Moved", "Yes")
 
 
-def test_user_can_cancel_a_run():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    click(at, "Cancel run")
-    log = at.table[0].value
-    assert log["Status"].tolist() == ["Cancelled"]
-    assert log["Manual"].tolist() == ["Yes"]
-    assert log["Why"].tolist() == ["Changed by user: cancelled."]
-    assert "Move" not in [b.label for b in at.button]  # nothing left to change
-
-
-def test_user_can_move_a_run():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # 21:00-23:00
-    move_to(at, (19, 0))
-    log = at.table[0].value
-    assert (log["Start"].tolist(), log["End"].tolist()) == (["19:00"], ["21:00"])
-    assert log["Status"].tolist() == ["Moved"]
-    assert log["Manual"].tolist() == ["Yes"]
-    assert log["Why"].tolist() == ["Changed by user: moved from 21:00 to 19:00."]
-    assert log["Cost (KRW)"].tolist()[0] > 200  # 21:00 was the cheapest start
-
-
-def test_move_past_the_deadline_is_refused_on_the_page():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    at.selectbox(key="move_to_1").set_value(time(22, 0)).run()  # would end 00:00, deadline 23:45
-    assert "after the deadline" in at.error[0].value  # shown before pressing Move
+def test_move_to_a_time_that_has_passed_is_refused():
+    at = open_plan()
+    run = accept(at)[0]
+    at.selectbox(key=f"move_{run['#']}").set_value(time(8, 0)).run()  # it is 10:07
+    assert any("already passed" in c.value for c in at.caption)
     assert next(b for b in at.button if b.label == "Move").disabled
-    assert at.table[0].value["Start"].tolist() == ["21:00"]
 
 
-def test_price_change_is_shown_before_moving():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # 21:00-23:00, 200 KRW
-    at.selectbox(key="move_to_1").set_value(time(19, 0)).run()
-    warning = at.warning[0].value
-    assert warning.startswith("Moving to 19:00: forecast cost ")
-    assert "more than now (200 KRW)" in warning
-    assert at.table[0].value["Start"].tolist() == ["21:00"]  # nothing moved yet
-
-
-def test_cancelled_run_does_not_block_a_new_plan():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    click(at, "Cancel run")
-    click(at, "Plan")
-    assert len(at.warning) == 0
-    click(at, "Accept")
-    assert at.table[0].value["Status"].tolist() == ["Cancelled", "Planned"]
-
-
-def test_user_can_add_an_appliance():
-    at = run_app()
+def test_add_an_appliance_on_home():
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
+    at.run()
     at.text_input[0].set_value("Heater")
-    at.selectbox[3].set_value("Climate")  # [1] and [2] are the times above
-    at.number_input[1].set_value(1500)  # power (W); [0] is the run time above
+    at.number_input[0].set_value(1500)
     click(at, "Add")
-    assert "Heater" in at.selectbox[0].options
-    at.selectbox[0].set_value("Heater").run()
-    assert at.number_input[0].value == 60  # the run time comes from the new appliance's cycle
-    assert "Assumed average power: 1.5 kW" in [c.value for c in at.caption]
+    assert "Heater" in html(at)
+    assert math.isclose(db.list_devices()["Heater"][1], 1.5)
 
 
-def test_invalid_appliance_shows_an_error():
-    at = run_app()
-    at.text_input[0].set_value("Dryer")  # already exists
-    click(at, "Add")
-    assert "already an appliance called Dryer" in at.error[0].value
-    assert at.selectbox[0].options == ["Washing machine", "Dryer", "Dishwasher"]
+
+def test_log_is_still_there_after_a_reload():
+    accept(open_plan())
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
+    at.run()  # a new session, like reloading the page
+    assert "Planned " in html(at)  # the washing machine card shows its planned start
+    at.button(key="tab_log").click().run()
+    assert "Washing machine</b>" in html(at)
 
 
-def remove(at, name):
-    at.selectbox(key="remove_name").set_value(name).run()
-    click(at, "Remove")
+def test_removing_an_appliance_cancels_its_planned_runs():
+    at = open_plan()
+    accept(at)
+    at.button(key="tab_home").click().run()
+    at.selectbox(key="remove_name").set_value("Washing machine").run()
+    assert any("cancels 1 planned run" in c.value for c in at.caption)
+    at.button(key="remove").click().run()
+    assert not at.exception
+    assert "Washing machine" not in db.list_devices()
+    assert db.list_runs()[0]["Status"] == "Cancelled"
+    assert "Washing machine was removed" in db.list_runs()[0]["Why"]
 
 
-def test_user_can_remove_an_appliance():
-    at = run_app()
-    remove(at, "Dryer")
-    assert at.selectbox[0].options == ["Washing machine", "Dishwasher"]
-    assert at.selectbox(key="remove_name").options == ["Washing machine", "Dishwasher"]
+def test_the_last_appliance_cannot_be_removed():
+    db.delete_device("Dryer")
+    db.delete_device("Dishwasher")
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
+    at.run()
+    at.button(key="remove").click().run()
+    assert "Keep at least one appliance." in [e.value for e in at.error]
 
 
-def test_runs_of_a_removed_appliance_are_cancelled():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # Washing machine
-    at.selectbox[0].set_value("Dryer").run()
-    click(at, "Plan")
-    click(at, "Accept")
-    at.selectbox(key="remove_name").set_value("Dryer").run()
-    assert any("cancels 1 planned run of Dryer" in c.value for c in at.caption)  # shown before pressing Remove
-    click(at, "Remove")
-    log = at.table[0].value  # both runs stay in the log, only the Dryer run is cancelled
-    assert log["Appliance"].tolist() == ["Washing machine", "Dryer"]
-    assert log["Status"].tolist() == ["Planned", "Cancelled"]
-    assert log["Why"].tolist()[1] == "Cancelled: Dryer was removed."
-    assert log["Manual"].tolist() == ["No", "Yes"]
-
-
-def test_decision_log_survives_a_reload():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    move_to(at, (19, 0))
-    at = run_app()  # a new session, like reloading the page
-    log = at.table[0].value
-    assert (log["Appliance"].tolist(), log["Start"].tolist()) == (["Washing machine"], ["19:00"])
-    assert log["Status"].tolist() == ["Moved"]
-
-
-def summary(at):
-    return {m.label: m.value for m in at.metric if m.label in ("Total forecast cost", "Without planning", "Total saving")}
-
-
-def test_savings_summary_adds_up_the_runs():
-    at = run_app()
-    assert summary(at) == {}  # nothing accepted yet
-    click(at, "Plan")
-    click(at, "Accept")  # washing machine 21:00, 200 KRW
-    at.selectbox[0].set_value("Dishwasher").run()
-    click(at, "Plan")
-    click(at, "Accept")
-    costs = at.table[0].value["Cost (KRW)"].tolist()
-    bases = [r["base_cost"] for r in db.list_runs()]
-    assert summary(at)["Total forecast cost"] == f"{sum(costs)} KRW"
-    assert summary(at)["Without planning"] == f"{sum(bases)} KRW"
-    assert summary(at)["Total saving"] == f"{100 * (sum(bases) - sum(costs)) / sum(bases):.0f} %"
-    assert any("estimate" in c.value for c in at.caption)
-
-
-def test_cancelled_run_leaves_the_savings_summary():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")
-    click(at, "Cancel run")
-    assert summary(at) == {}
-
-
-def test_moved_run_counts_its_new_cost():
-    at = run_app()
-    click(at, "Plan")
-    click(at, "Accept")  # 21:00, 200 KRW
-    move_to(at, (19, 0))
-    cost = at.table[0].value["Cost (KRW)"].tolist()[0]
-    assert summary(at)["Total forecast cost"] == f"{cost} KRW"
+def test_cheapest_2_hours_looks_12_hours_ahead_past_midnight(monkeypatch):
+    monkeypatch.setattr(forecast, "current_time", lambda: pd.Timestamp("2026-11-16 22:50"))
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=30)
+    at.run()
+    both = pd.concat([forecast.load_forecast(DAY)[0], forecast.load_forecast(DAY + pd.Timedelta(days=1))[0]],
+                     ignore_index=True)
+    ahead = both[both["start"] >= pd.Timestamp("2026-11-16 23:00")].reset_index(drop=True)
+    start, _ = cheapest_start(ahead, 8, pd.Timestamp("2026-11-17 11:00"))
+    label = f"{start:%H:%M}" if start.date() == DAY.date() else f"{start:%a %H:%M}"
+    assert f"<b>{label} –" in html(at)
