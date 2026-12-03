@@ -80,7 +80,9 @@ To run the tests, open another terminal in the project folder or stop the app fi
 
 ## I. Introduction
 
-When electricity rates vary by hour, a flexible appliance cycle can cost less if it starts later and still finishes on time. The AI part of EnergyPilot asks whether a pretrained model can forecast the next day's prices more accurately than reusing prices from yesterday or last week.
+Electricity prices vary throughout the day, but households usually run their appliances when it suits them. Shifting laundry or dishwashing to cheaper hours can lower costs and, when the run moves outside the grid's busiest periods, ease peak demand. Doing this by hand means checking prices, remembering when to start, and sometimes being home at the right time. EnergyPilot applies the course's proactive home concept by forecasting prices and proposing a schedule ahead of time.
+
+For a household that pays the electricity bill and owns connected appliances, a resident should be able to say when the laundry needs to be done without programming a schedule. EnergyPilot proposes a cheaper start that meets the deadline when one is available, explains its choice, and lets the resident change or cancel the plan. Usage data needs careful handling because it can reveal when people are home. To help the scheduler compare feasible starts, the AI project tests whether a pretrained model can forecast the next day's prices more accurately than reusing prices from yesterday or last week.
 
 ## II. Dataset
 
@@ -116,7 +118,7 @@ We ran a rolling-origin backtest on November 10–16, 2026. At each midnight in 
 | Same hour last week | 16.85 |
 | Chronos-2 (median forecast) | **12.37** |
 
-Chronos-2 missed the one-hour drop to 5.98 KRW/kWh at noon on November 15. The same-hour-yesterday baseline reused that rate for noon on November 16, when the observed price was 165.62 KRW/kWh. [KPX hourly SMP table](https://epsis.kpx.or.kr/epsisnew/selectEkmaSmpShdGrid.do?locale=eng&menuId=050202)
+Chronos-2 underestimated the sustained price peak on Monday, November 16. Observed prices stayed near 165–167 KRW/kWh for eight consecutive hours, from 09:00 through 16:00. Underestimating a peak that lasts several hours can make multiple appliance start times look cheaper than they actually are. [KPX hourly SMP table](https://epsis.kpx.or.kr/epsisnew/selectEkmaSmpShdGrid.do?locale=eng&menuId=050202)
 
 ![Hourly KPX prices from November 10–16, 2026, with observed prices and a separate comparison for each forecast method.](ai/figures/kpx_hourly_forecasts.png)
 
