@@ -1,29 +1,28 @@
-# EnergyPilot: AI-Based Forecasting for a Proactive Energy-Saving Home
+<header class="hero">
+  <div>
+    <p class="course">ITE351 AI &amp; Applications · Group 12</p>
+    <h1>EnergyPilot</h1>
+    <p class="intro">EnergyPilot forecasts electricity prices and suggests when to run a washing machine, dryer, or dishwasher before a deadline.</p>
+    <p class="result"><strong>27% lower forecast error</strong><br>
+      Chronos-2 achieved 12.37 KRW/kWh MAE across a seven-day KPX backtest, compared with 16.85 for the same-hour-last-week baseline.</p>
+    <p class="actions">
+      <a href="https://youtu.be/NqiOY3gxA-Q">Watch demo</a>
+      <a href="https://github.com/PhilipDahlensjo/SE-AI_project">View on GitHub</a>
+    </p>
+  </div>
+  <img src="docs/images/10-mobile-view.png" alt="EnergyPilot on a phone, showing the electricity price and the cheapest two-hour window" width="240">
+</header>
 
-**ITE351 AI & Applications – Group 12 (AI + SE)**
-
-EnergyPilot uses electricity price forecasts to suggest when to run a washing machine, dryer, or dishwasher. In a seven-day backtest on South Korean wholesale prices, Chronos-2 had a mean absolute error of **12.37 KRW/kWh**, about **27% lower** than the strongest seasonal baseline.
-
-**[Demo video](https://youtu.be/NqiOY3gxA-Q)**
-
-## Contents
-
-- [Final product](#final-product)
-- [System architecture](#system-architecture)
-- [Installation](#installation)
-- [Group members](#group-members)
-- [I. Introduction](#i-introduction)
-- [II. Dataset](#ii-dataset)
-- [III. Methodology](#iii-methodology)
-- [IV. Evaluation & Analysis](#iv-evaluation--analysis)
-- [V. Related Work](#v-related-work)
-- [VI. Conclusion: Discussion](#vi-conclusion-discussion)
+<nav class="section-nav" aria-label="Blog sections">
+  <a href="#final-product">Demo</a> ·
+  <a href="#forecasting-model">Methodology</a> ·
+  <a href="#kpx-price-forecast-results">Results</a> ·
+  <a href="#installation">Setup</a>
+</nav>
 
 ## Final product
 
 **Home** shows the estimated price now and the cheapest two-hour window in the next 12 hours. In **Plan**, residents choose an appliance, set a deadline and optional quiet hours, and review the proposed start time and estimated cost. **Log** lets residents review, move, or cancel accepted runs.
-
-<img src="docs/images/10-mobile-view.png" alt="EnergyPilot mobile interface" width="320">
 
 ## System architecture
 
@@ -85,27 +84,31 @@ When electricity rates vary by hour, a flexible appliance cycle can cost less if
 
 ## II. Dataset
 
-The Korea Power Exchange (KPX) publishes hourly System Marginal Prices (SMP) for mainland South Korea in KRW/kWh. The repository covers January 1, 2024 through December 2, 2026. The converter copies each hourly observation into four 15-minute rows with `start` and `price` columns, giving the scheduler 102,432 slots. Forecasting and evaluation use one observation per hour. [Price data](ai/data/kpx/prices_15min.csv) · [Conversion script](ai/convert_kpx.py)
+The Korea Power Exchange (KPX) publishes hourly System Marginal Prices (SMP) for mainland South Korea in KRW/kWh. The repository covers January 1, 2024 through December 2, 2026, with 25,608 hourly observations. The converter copies each observed rate into four 15-minute rows with `start` and `price` columns, giving the scheduler 102,432 slots. The backtest recovers the original hourly series by selecting rows whose timestamp falls on the hour. [Price data](ai/data/kpx/prices_15min.csv) · [Conversion script](ai/convert_kpx.py)
 
 ## III. Methodology
 
 ### Forecasting model
 
-We used the pretrained `amazon/chronos-2` checkpoint without fine-tuning. At each backtest cutoff, the model used up to 8,192 historical hourly prices (about 341 days) and returned a median prediction for each of the next 24 hours. [Chronos-2 implementation](ai/chronos_2.py)
+We used the pretrained `amazon/chronos-2` checkpoint without fine-tuning. The model receives a single, regularly spaced series of timestamped prices. We call `Chronos2Pipeline.predict_df` on CPU and request the 0.5 quantile, giving one median price estimate for each of the next 24 hours. [Chronos-2 implementation](ai/chronos_2.py)
+
+In the demo, the forecast loader takes up to 8,192 hourly prices (about 341 days) before the requested day. If `g` hourly observations are missing between the end of that history and the start of the requested day, the model predicts `g + 24` hours and the app uses the final 24. The seasonal fallback handles gaps that would push the forecast past the 1,024-hour limit. [Forecast loader](app/forecast.py)
 
 ### Seasonal baselines
 
-We compare Chronos-2 with two seasonal baselines. One repeats the prices from the same hour yesterday to capture daily patterns. The other repeats the prices from the same hour last week to capture differences between weekdays and weekends. [Baseline implementation](ai/baseline.py)
+The seasonal naïve baselines predict the price at hour `t` using the observed price at `t − 24 h` or `t − 168 h`. The daily lag repeats yesterday's price shape, while the weekly lag preserves the day of the week. [Baseline implementation](ai/baseline.py)
 
 ### From forecasts to schedules
 
-The app repeats each hourly forecast across four quarter-hour slots. The scheduler checks starts on that grid, requiring the full cycle to fit between the earliest start and the deadline and outside any configured quiet hours. It adds each slot's cost, calculated as the forecast rate × appliance power × 0.25 hours. A 45-minute wash starting at 15:45 uses the 15:00 rate for one slot and the 16:00 rate for two. [EnergyPilot specification](EnergyPilot_reports.pdf)
+The app repeats each hourly forecast across four quarter-hour slots and rounds the cycle duration up to a whole number of slots. The scheduler evaluates every grid-aligned start at or after the earliest start whose full cycle fits before or at the deadline and avoids quiet hours. It chooses the smallest sum of forecast slot prices, breaking ties in favor of the earlier start.
+
+With the appliance's average power held constant, the run cost in KRW is `0.25 h × power (kW) × sum of slot prices (KRW/kWh)`. A 45-minute wash starting at 15:45 uses the 15:00 rate for one slot and the 16:00 rate for two. [Scheduler](app/scheduler.py) · [Cost calculation](app/report.py)
 
 ## IV. Evaluation & Analysis
 
 ### KPX price forecast results
 
-We compared Chronos-2 with both seasonal baselines on November 10–16, 2026. At midnight each day, each method forecast the next 24 hourly wholesale prices using only prices recorded before that cutoff. We compared all 168 forecasts per method with the observed KPX prices. Lower mean absolute error (MAE) means a more accurate price forecast.
+We ran a rolling-origin backtest on November 10–16, 2026. At each midnight in Korea, every method used only prices before the cutoff to forecast the next 24 hourly prices. We matched predictions to observations by timestamp and computed mean absolute error (MAE) as the sum of absolute hourly errors divided by 168 (7 days × 24 hours). [Backtest implementation](ai/baseline.py)
 
 | Forecast method | MAE (KRW/kWh) |
 |---|---:|
@@ -115,9 +118,9 @@ We compared Chronos-2 with both seasonal baselines on November 10–16, 2026. At
 
 Chronos-2 missed the one-hour drop to 5.98 KRW/kWh at noon on November 15. The same-hour-yesterday baseline reused that rate for noon on November 16, when the observed price was 165.62 KRW/kWh. [KPX hourly SMP table](https://epsis.kpx.or.kr/epsisnew/selectEkmaSmpShdGrid.do?locale=eng&menuId=050202)
 
-![Bar chart of MAE in KRW/kWh for Chronos-2 (12.37), same hour last week (16.85), and same hour yesterday (18.60).](ai/figures/kpx_forecast_mae.png)
-
 ![Hourly KPX prices from November 10–16, 2026, with observed prices and a separate comparison for each forecast method.](ai/figures/kpx_hourly_forecasts.png)
+
+![Bar chart of MAE in KRW/kWh for Chronos-2 (12.37), same hour last week (16.85), and same hour yesterday (18.60).](ai/figures/kpx_forecast_mae.png)
 
 ## V. Related Work
 
@@ -126,4 +129,4 @@ Chronos-2 missed the one-hour drop to 5.98 KRW/kWh at noon on November 15. The s
 
 ## VI. Conclusion: Discussion
 
-The backtest covers one week and measures hourly price error. To find out which forecast leads to cheaper runs, we would give every method the same appliance settings and scheduling constraints, then price each recommended run at the observed KPX rates and compare it with starting as soon as allowed. Those costs would still be wholesale estimates. Household savings depend on the resident's retail tariff.
+The backtest measures price accuracy over one week. To evaluate scheduling, we would give each forecast method the same appliance settings and constraints, then reprice its chosen start using the observed KPX rates. Comparing that cost with the earliest feasible run would measure savings from shifting the cycle. Comparing it with the cheapest feasible run in hindsight would measure the extra cost of scheduling with a forecast. Household savings would depend on the resident's retail tariff.

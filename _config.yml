@@ -1,0 +1,9 @@
+title: EnergyPilot
+description: Electricity price forecasting and appliance scheduling for a proactive home.
+
+defaults:
+  - scope:
+      path: ""
+      type: pages
+    values:
+      layout: default
