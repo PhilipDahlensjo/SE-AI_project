@@ -52,14 +52,18 @@ for LG is on **Dec. 11, 2026**.
 ## SE course deliverables
 - A. Proposal/Requirements: done (Oct. 23/30).
 - B. Specification: submitted (Nov. 6 / Nov. 13). Written in LaTeX (IEEE template) in `main.tex`
-  at the repo root (A and B in one document, compiled to `EnergyPilot_A_B.pdf`).
+  at the repo root (A, B, C and D in one document, compiled to `EnergyPilot_reports.pdf`).
   Contains: updated intro/requirements, III. Development environment (platform, language and why,
   cost estimate, versions/OS/hardware, commercial cloud such as AWS/GCP is a bonus, existing
   software/algorithms with references, task distribution), IV. Specifications (for each
   requirement: implementation at pseudocode level, diagrams recommended).
-- C. Design and D. Implementation are submitted together later (date TBA). E. Presentation (Dec. 4), LG demo (Dec. 11),
-  user guide, installation guide.
-- Rebuild the PDF after changing `main.tex` (`tectonic -X compile main.tex`, or Overleaf) and commit both.
+- C. Design and D. Implementation: submitted together on Dec. 4 in the same `main.tex`, as V. Architecture
+  Design & Implementation (architecture figure `docs/architecture.pdf`, directory table with owners, one
+  subsection per module, testing, implementation status) and VI. Use Cases (five, with screenshots from `docs/images/`).
+- E. Presentation (Dec. 4), LG demo (Dec. 11), user guide (`docs/user-guide.md`), VIII. Discussion (at least 200 words).
+  Final paper on LMS by Dec. 14, 23:59.
+- Rebuild the PDF after changing `main.tex` and commit both. The output must be named `EnergyPilot_reports.pdf`:
+  `pdflatex -jobname=EnergyPilot_reports main.tex` (run twice), or `tectonic -X compile main.tex` and rename `main.pdf`.
 - The professor asked us **not** to split requirements into FR/NFR at this stage. `main.tex` uses
   one list, R1–R9, and section IV has one specification per requirement with the same numbering.
   R4 (price and usage forecasting) is the AI course part, so it is a Must. `main.tex` is the source of truth for
@@ -83,7 +87,7 @@ Requirement numbers R1–R9 refer to `main.tex`. Each person owns their part and
 
 ## Repository and workflow
 - One shared GitHub repo for both courses: `SE-AI_project`.
-- Docs: `README.md` (AI course blog), `main.tex` + `EnergyPilot_A_B.pdf` (SE documents), `AGENTS.md`
+- Docs: `README.md` (AI course blog), `main.tex` + `EnergyPilot_reports.pdf` (SE documents), `AGENTS.md`
   (`CLAUDE.md` only imports this file, so edit `AGENTS.md`). Don't move `main.tex` without asking the group.
 - Code (status Nov. 26):
   - `app.py` – Streamlit demo page laid out like a phone app (R1/R2/R7, replaced the first page in #57).

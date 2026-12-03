@@ -1,4 +1,4 @@
-% EnergyPilot: documents A and B (CSE 406, Phase 2 Term Project) - simple version
+% EnergyPilot: documents A, B, C and D (CSE 406, Phase 2 Term Project), built to EnergyPilot_reports.pdf
 % Build: pdflatex main.tex (run twice). Also works on Overleaf (IEEEtran is built in).
 \documentclass[conference,a4paper]{IEEEtran}
 \IEEEoverridecommandlockouts
@@ -10,6 +10,7 @@
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{array}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta}
 \usepackage{algorithmicx}
@@ -49,7 +50,7 @@
 \maketitle
 
 \begin{abstract}
-EnergyPilot is a proposal for a software agent that runs household appliances at the cheapest suitable time, without the resident having to program anything. The resident states an intent, for example ``the laundry should be done by 07:00'', and the agent turns it into a schedule based on forecast electricity prices. The resident accepts or changes the plan, and every decision comes with a short explanation. This document extends our requirement document with the specification phase. It lists nine requirements in one list, describes a deliberately simple development environment (one language, Python, with a local web interface and a local database, at no cost), reviews the software and algorithms we build on, and specifies at pseudocode level how each requirement will be implemented. The first version uses simulated appliances and synthetic or public data.
+EnergyPilot is a software agent that plans when household appliances run, so they run at the cheapest suitable time, without the resident having to program anything. The resident states an intent, for example ``the laundry should be done by 07:00'', and the agent turns it into a schedule based on forecast electricity prices. The resident accepts or changes the plan, and every decision comes with a short explanation. This document extends our requirement document with the specification, design and implementation phases. It lists nine requirements in one list, describes a deliberately simple development environment (one language, Python, with a local web interface and a local database, at no cost), reviews the software and algorithms we build on, specifies at pseudocode level how each requirement will be implemented, and describes the architecture, the modules and five use cases of the implemented system. The first version plans with forecasts of South Korean wholesale electricity prices and simulates the appliances.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -68,7 +69,7 @@ smart home, agentic AI, energy optimization, requirements, specification, schedu
 \midrule
 User & Philip Dahlensj\"o & Sets intents and preferences, tries the prototype and reports usability problems.\\
 Customer & Emil Ljungdell & Represents the household that pays the bill. Prioritizes the requirements and accepts the result.\\
-Software developer & Jasmin Hansson & Designs and implements the agent, the scheduler and the user interface.\\
+Software developer & Jasmin Hansson & Leads the implementation of the user interface, the database and the manual override. All members write code (Table~\ref{tab:dirs}).\\
 Development manager & Filip Kadmark & Tracks deadlines, leads group meetings, follows up tasks and makes sure each deliverable is submitted.\\
 \bottomrule
 \end{tabular}
@@ -113,7 +114,7 @@ The user registers an appliance with its name, type, power in watts and typical 
 The user fills in a short form: which appliance, the earliest start and the deadline, for example ``done by 07:00''. The system shows how it understood the intent before planning. Writing the intent as free text, read by an LLM, is a Could.
 
 \subsection{R3: Electricity prices (Must)}
-The system has a price for every 15-minute slot of the next 48 hours, starting at midnight today. The first version uses a made-up daily price pattern, cheap at night and expensive in the morning and evening. Real prices from the Korea Power Exchange (KPX) can replace it later in the same file format.
+The system has a price for every 15-minute slot of the next 48 hours, starting at midnight today. The prices are wholesale prices from the Korea Power Exchange (KPX). Hours that have passed use the observed price where it is published, and later hours use the forecast from R4.
 
 \subsection{R4: Price and usage forecast (Must)}
 The system predicts hourly prices and household consumption for the next 24 hours. It compares the pretrained Chronos-2 model with two simple baselines and keeps the method with the lowest error. Each hourly price forecast is repeated in its four 15-minute slots for the scheduler.
@@ -128,7 +129,7 @@ Every decision is saved with a short explanation, for example ``Washer at 02:00,
 The user can cancel a planned run or move it to another time. Manual choices are never changed by the agent.
 
 \subsection{R8: Savings report (Should)}
-A page shows consumption, cost and the saving compared with a baseline without the agent.
+The decision log shows the total cost of the planned runs and the saving compared with a baseline without the agent. Showing consumption per day is planned.
 
 \subsection{R9: Replanning (Could)}
 When the price forecast changes, the agent can plan the runs that have not started again and tell the user what changed.
@@ -142,7 +143,7 @@ When the price forecast changes, the agent can plan the runs that have not start
 
 \textbf{Version control and documents.} The code and this document are in a public GitHub repository, \url{https://github.com/PhilipDahlensjo/SE-AI_project}. The documents are LaTeX files in the repository (IEEEtran, also usable in Overleaf). We track work with issues and pull requests, and each issue names the requirement it implements.
 
-\textbf{Development environment.} Table~\ref{tab:env} lists what we use. Exact library versions will be fixed in \texttt{requirements.txt} in the repository when implementation starts.
+\textbf{Development environment.} Table~\ref{tab:env} lists what we use. The exact library versions are fixed in \texttt{requirements.txt} in the repository.
 
 \begin{table}[t]
 \caption{Development environment}
@@ -160,10 +161,10 @@ PC, Filip Kadmark & macOS 26.6.2 (MacBook Air), Apple M3 (8 cores), 8 GB RAM\\
 PC, Jasmin Hansson & Windows 11 Home 10.0.26200, AMD Ryzen 7 7730U (8 cores), 16 GB RAM\\
 Operating system & Windows, macOS or Linux (same code)\\
 Language & Python 3.12\\
-Interface & Streamlit\\
-Data and ML & pandas, NumPy, chronos-forecasting (Chronos-2, PyTorch)\\
+Interface & Streamlit 1.68, Altair 6.3 for charts\\
+Data and ML & pandas 3.1, NumPy, chronos-forecasting 2.3 (Chronos-2, PyTorch)\\
 Database & SQLite (one file, built into Python)\\
-Tests & pytest\\
+Tests & pytest 9.2\\
 Version control & Git and GitHub\\
 Documents & LaTeX (IEEEtran), Overleaf\\
 LLM (optional) & LLM API, only to read free-text intents\\
@@ -206,7 +207,7 @@ Products that do a similar task are described in Section~I-C. None of them sched
 \end{itemize}
 
 \subsection{Task Distribution}
-As the assignment allows, the task distribution will be given in the design document (C). The roles until then are in Table~\ref{tab:roles}.
+The task distribution is given with the source files in Table~\ref{tab:dirs} (Section~V-B). The roles are in Table~\ref{tab:roles}.
 
 \section{Specifications}\label{sec:spec}
 Fig.~\ref{fig:overview} shows how the parts fit together, and Table~\ref{tab:data} lists the main data. Time is divided into 15-minute slots ($\Delta t = 0.25$ h), so 48 hours are 192 slots. Each subsection below belongs to the requirement with the same number in Section~II.
@@ -224,7 +225,7 @@ Fig.~\ref{fig:overview} shows how the parts fit together, and Table~\ref{tab:dat
 \node[box] (fore) at (0,1.25) {Forecaster\\(price, usage)};
 \node[box] (sched) at (3.0,1.25) {Scheduler\\(plan, replan)};
 \node[ext] (sim) at (6.0,1.25) {Appliances\\(simulated)};
-\node[ext] (src) at (0,0) {Price source\\(synthetic / file)};
+\node[ext] (src) at (0,0) {KPX prices\\(file)};
 \draw[<->] (res) -- node[above,lab]{intent} (app);
 \draw[<->] (app) -- node[above,lab]{data} (dbs);
 \draw[->] (app) -- node[right,lab]{intent} (sched);
@@ -237,22 +238,20 @@ Fig.~\ref{fig:overview} shows how the parts fit together, and Table~\ref{tab:dat
 \end{figure}
 
 \begin{table}[t]
-\caption{Main data (one SQLite file)}
+\caption{Main data}
 \label{tab:data}
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}p{0.2\columnwidth}p{0.74\columnwidth}@{}}
+\begin{tabular}{@{}p{0.24\columnwidth}p{0.7\columnwidth}@{}}
 \toprule
-\textbf{Table} & \textbf{Main fields}\\
+\textbf{Data} & \textbf{Main fields}\\
 \midrule
-Device & id, name, type, power (W), cycle (min)\\
-Setting & quiet hours, maximum household load (W)\\
-Intent & id, device, earliest start, deadline, status\\
-Price & slot start, price per kWh (relative unit in synthetic data)\\
-Consumption & slot start, kWh\\
-Run & id, device, intent, start, cost, baseline cost, status, manual flag\\
-Log & time, run, explanation text\\
+Device (SQLite) & id, name, type, power (W), cycle (min)\\
+Run (SQLite) & id, appliance, start, end, cost, baseline cost, explanation, status, manual flag, and from the intent: slots, power, deadline, quiet hours\\
+Price (CSV file) & slot start, price (KRW/kWh)\\
+Setting (planned) & maximum household load (W)\\
+Consumption (planned) & slot start, kWh\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -276,23 +275,23 @@ The form gives the planner everything it needs. The plan is shown as a proposal,
   \State show ``deadline too close''; \Return
 \EndIf
 \State show the intent in plain words
-\State $i \gets$ \Call{Save}{Intent($device, earliest, deadline$)}
+\State $i \gets$ Intent($device, earliest, deadline$)
 \State \Return \Call{Plan}{$i$} \Comment{shown as a proposal}
 \EndProcedure
 \end{pseudo}
 
 \subsection{R3: Electricity prices}
-The price file \texttt{app/prices.csv} holds one day: a price in KRW/kWh for each of the 96 15-minute slots. \textsc{GetPrices} (\texttt{load\_prices()} in \texttt{app/prices.py}) uses that day twice from midnight of the chosen day, so the prices never go out of date. The result has the columns \texttt{start} and \texttt{price}, one row per slot (192 rows), which is the format the scheduler and the interface use.
+The KPX prices are kept in the file \texttt{ai/data/kpx/prices\_15min.csv}, one row per 15-minute slot. \textsc{GetPrices} (\texttt{load\_forecast()} and \texttt{load\_actual()} in \texttt{app/forecast.py}) returns the forecast for today and tomorrow, which the scheduler plans with, and the observed prices that exist for the same hours, which the page shows next to the forecast. Both have the columns \texttt{start} and \texttt{price}, one row per slot (192 rows for 48 hours), which is the format the scheduler and the interface use.
 \begin{pseudo}
 \Procedure{GetPrices}{$day$} \Comment{48 h from midnight of $day$}
-\State $p \gets$ the 96 prices in \texttt{app/prices.csv}
-\State $s \gets$ 192 start times from midnight of $day$, 15 min apart
-\State \Return table($start = s$, $price = p$ used twice)
+\State $f \gets$ \Call{Forecast}{$day$} $\cup$ \Call{Forecast}{$day + 1$} \Comment{R4}
+\State $a \gets$ observed KPX prices for the same 48 h, if any
+\State \Return $f$ for planning, $a$ to compare
 \EndProcedure
 \end{pseudo}
 
 \subsection{R4: Price and usage forecast}
-Our AI course evaluation uses hourly KPX wholesale prices. Each method predicts 24 h from the values before each daily cutoff in the last seven days, and we keep the one with the lowest mean absolute error (median forecast for Chronos-2).
+Our AI course evaluation uses hourly KPX wholesale prices. Each method predicts 24 h from the values before each daily cutoff in the last seven days, and we keep the one with the lowest mean absolute error (median forecast for Chronos-2). In our backtest this was Chronos-2 (Section~V-E). The usage forecast will use the same procedure on hourly household consumption.
 \begin{pseudo}
 \Procedure{Forecast}{$hist$} \Comment{hourly series, next 24 h}
 \For{$m \in \{$SameHourYesterday, SameHourLastWeek, Chronos2$\}$}
@@ -374,11 +373,11 @@ The baseline is a resident without the agent, who starts each run at the earlies
 S = 100\,\frac{C_{base} - C_{agent}}{C_{base}}\ \%.
 \end{equation}
 \begin{pseudo}
-\Procedure{Report}{$from, to$}
-\State $R \gets$ finished runs in $[from, to]$
+\Procedure{Report}{}
+\State $R \gets$ planned runs in the decision log (not cancelled)
 \State $C_{agent} \gets \sum_{r \in R} r.cost$; $C_{base} \gets \sum_{r \in R} r.baseCost$
 \State $S \gets 100\,(C_{base} - C_{agent}) / C_{base}$
-\State \Return daily series (cost, baseline, kWh) and $S$
+\State \Return $C_{agent}$, $C_{base}$ and $S$
 \EndProcedure
 \end{pseudo}
 
@@ -395,6 +394,191 @@ Runs that are manual or already started are never touched.
 \EndFor
 \EndProcedure
 \end{pseudo}
+
+\section{Architecture Design \& Implementation}\label{sec:arch}
+This section describes the system as it is implemented on Dec.~3, 2026. The code is in the repository named in Section~III-A, and the figures and screenshots are in its \texttt{docs/} directory.
+
+\subsection{Overall Architecture}
+Fig.~\ref{fig:arch} shows the whole system. The resident opens the page in a browser on a phone or a laptop. The page is one Streamlit script, \texttt{app.py}, which runs on the resident's own computer. Streamlit runs the script again from the top on every click, so the page itself keeps no state. Everything that must be kept, the appliances and the decision log, is saved in one SQLite file.
+
+The page calls one Python module per requirement in the \texttt{app/} directory. Each module is a set of plain functions that take and return simple data (pandas tables and Python dictionaries), so each one can be tested on its own. The modules share two data formats:
+\begin{itemize}
+\item the \emph{price table}: one row per 15-minute slot with the columns \texttt{start} and \texttt{price} (KRW/kWh), sorted by time, and
+\item the \emph{run}: one entry in the decision log, with appliance, start, end, cost, explanation, status, manual flag, and the data from the intent that is needed to move it later (number of slots, power, deadline and quiet hours).
+\end{itemize}
+The \texttt{ai/} directory holds the forecasting code, which is also our AI course project. \texttt{app/forecast.py} is the only module that uses it, and it returns forecasts in the price-table format, so the scheduler does not need to know where the prices come from.
+
+The two outside services are used only to prepare data: the KPX price export from EPSIS, which we download by hand, and the Chronos-2 model weights from Hugging Face, which are downloaded once. Starting real LG ThinQ appliances is not built. The demo shows what would happen.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{docs/architecture.pdf}
+\caption{Overall architecture. Boxes are modules or files, and arrows show which module calls or reads which. The tags R1--R9 give the requirements each module implements.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Directory Organization}
+Table~\ref{tab:dirs} lists the source files, the module each belongs to, the requirements it implements and the group member who owns it. The owner writes the module's tests and reviews changes to it. This is also our task distribution (Section~III-C).
+
+\begin{table*}[t]
+\caption{Directory organization and task distribution}
+\label{tab:dirs}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.11\textwidth}p{0.25\textwidth}p{0.33\textwidth}p{0.07\textwidth}p{0.16\textwidth}@{}}
+\toprule
+\textbf{Directory} & \textbf{File names} & \textbf{Module and purpose} & \textbf{Req.} & \textbf{Owner}\\
+\midrule
+\texttt{/} & \texttt{app.py} & User interface: Home, Plan and Log screens & R1, R2, R7 & Jasmin Hansson, Filip Kadmark\\
+\texttt{/} & \texttt{mobile.py} & First sketch of the phone layout, kept for comparison & -- & Filip Kadmark\\
+\texttt{/app} & \texttt{db.py} & Database: appliances and decision log in SQLite & R1, R6 & Jasmin Hansson\\
+\texttt{/app} & \texttt{override.py} & Manual override: move or cancel a run & R7 & Jasmin Hansson\\
+\texttt{/app} & \texttt{scheduler.py} & Scheduler: cheapest allowed start time & R5 & Filip Kadmark\\
+\texttt{/app} & \texttt{explanation.py} & Explanation sentence for a planned run & R6 & Filip Kadmark\\
+\texttt{/app} & \texttt{forecast.py} & Today's price forecast and observed prices for the page & R3, R4 & Filip Kadmark\\
+\texttt{/app} & \texttt{report.py} & Savings report: run cost and saving & R8 & Emil Ljungdell\\
+\texttt{/app} & \texttt{prices.py}, \texttt{prices.csv} & Made-up price day from document B, now only used in tests & R3 & Emil Ljungdell\\
+\texttt{/ai} & \texttt{convert\_kpx.py} & Converts the KPX Excel export to 15-minute prices & R4 & Philip Dahlensj\"o\\
+\texttt{/ai} & \texttt{baseline.py}, \texttt{chronos\_2.py} & Price forecasts: seasonal baselines and Chronos-2 & R4 & Philip Dahlensj\"o\textsuperscript{a}\\
+\texttt{/ai/data/kpx} & \texttt{prices\_15min.csv}, \texttt{forecast\_*.csv} & KPX prices Jan.~2024--Dec.~2, 2026, and a saved forecast & R4 & Philip Dahlensj\"o\\
+\texttt{/tests} & \texttt{test\_*.py} (11 files) & pytest tests, one file per module plus the whole page & all & owner of each module\\
+\texttt{/docs} & \texttt{architecture.*}, \texttt{user-guide.md}, \texttt{images/} & Architecture figure, user guide and screenshots & -- & all\\
+\texttt{/} & \texttt{main.tex}, \texttt{EnergyPilot\_reports.pdf} & This document & -- & all\\
+\bottomrule
+\multicolumn{5}{@{}l}{\textsuperscript{a}Together with Lucas Roy-Picard, who works on the forecasting part in our AI course (ITE351).}
+\end{tabular}
+\end{table*}
+
+\subsection{User Interface (\texttt{app.py})}
+\textbf{Purpose.} The page is the only part the resident sees. It collects the appliances and the intent, shows the proposal and the decision log, and passes every user action to the modules below. It contains no planning logic of its own.
+
+\textbf{Functionality.} The page is laid out like a phone app with three screens and a bar at the bottom to switch between them (Fig.~\ref{fig:screens}):
+\begin{itemize}
+\item \emph{Home} shows the price for the current 15 minutes, hourly price bars from 12 hours back to 24 hours ahead, the cheapest 2 hours in the next 12, and the list of appliances, where appliances can also be added or removed.
+\item \emph{Plan} holds the intent form: appliance, run time, earliest start, deadline (``done by'') and optional quiet hours. A deadline earlier in the day than the start means the next day, so 13:30 to 07:00 is an overnight intent. The page plans again on every change and shows the best start, its cost, the saving, the prices in the window and the explanation.
+\item \emph{Log} shows the accepted runs with the total saving, and lets the user move or cancel each run.
+\end{itemize}
+
+\textbf{Implementation.} The page is written with Streamlit~\cite{streamlit}, and the price bars are Altair charts. The current screen is kept in \texttt{st.session\_state}. A few helper functions draw the charts and format times, for example \texttt{rolling\_bars()} for the Home chart and \texttt{pick\_time()} for the time fields. We chose Streamlit because the whole interface can then be written in Python, with no separate frontend or server (Section~III-A).
+
+\subsection{Database (\texttt{app/db.py})}
+\textbf{Purpose.} Keeps the appliances (R1) and the decision log (R6) after the page is reloaded.
+
+\textbf{Functionality.} The module has five functions: \texttt{add\_device()}, \texttt{delete\_device()}, \texttt{list\_devices()}, \texttt{save\_run()} and \texttt{list\_runs()}. \texttt{add\_device()} refuses an empty name, a power of 0~W or less, a cycle shorter than 15 minutes and a name that is already used, and the error message is shown on the page. The last appliance cannot be removed. When an appliance is removed, the page cancels its planned runs. Runs are never deleted: a cancelled run is kept with status ``Cancelled'', so the history is not lost.
+
+\textbf{Implementation.} SQLite~\cite{sqlite} is built into Python, so the database is one file, \texttt{energypilot.db}, with no server. It has two tables. \texttt{device} has name, type, power (W) and cycle (min), and a new file starts with the three demo appliances (washing machine 800~W and 120~min, dryer 2000~W and 90~min, dishwasher 1000~W and 150~min). \texttt{run} has one row per run with the same fields as a run on the page, so the other modules use the same dictionaries whether a run comes from the page or from the file. Saving a run with the same number replaces it, which is how a move or a cancel is stored.
+
+\subsection{Price Forecast (\texttt{app/forecast.py} and \texttt{ai/})}
+\textbf{Purpose.} Gives the scheduler a price for every 15-minute slot of today (R3, R4), and the observed prices where they exist, so the page can show what a run really would have cost.
+
+\textbf{Data.} The prices are South Korean wholesale System Marginal Prices (SMP) in KRW/kWh from KPX, downloaded as an Excel file from EPSIS. \texttt{ai/convert\_kpx.py} reads the file and writes \texttt{prices\_15min.csv}, with each hourly price repeated in its four 15-minute slots. KPX labels each hour by its end, so the column ``01'' is 00:00--01:00. The file currently covers Jan.~1, 2024 to Dec.~2, 2026 (102{,}432 slots).
+
+\textbf{Functionality.} \texttt{load\_forecast()} picks the first method that works, in this order:
+\begin{enumerate}
+\item a saved Chronos-2 forecast file for the day, if one exists,
+\item Chronos-2~\cite{chronos2} run on the latest 8{,}192 hourly prices (\texttt{ai/chronos\_2.py}); if the file ends before today, the model forecasts across the gap and the page keeps the last 24 hours,
+\item the same weekday in the latest week with complete data, if the model cannot be loaded.
+\end{enumerate}
+The method is shown on the page, so the resident knows what the prices are based on. \texttt{load\_actual()} returns the observed KPX prices of the day, if any.
+
+\textbf{Evaluation.} Following the specification of R4, we backtested the methods on Nov.~10--16, 2026, with one 24-hour forecast from each midnight. The mean absolute error was 12.37~KRW/kWh for Chronos-2, 16.85 for the same hour last week and 18.60 for the same hour yesterday~\cite{hyndman}, so Chronos-2 is the method the page uses. The details are in our AI course blog (the repository README).
+
+\subsection{Scheduler (\texttt{app/scheduler.py})}
+\textbf{Purpose.} Finds the cheapest start time for one run (R5).
+
+\textbf{Implementation.} \texttt{cheapest\_start(prices, duration\_slots, deadline, quiet)} is the exhaustive search from Section~IV-E. It tries every start slot in the price table in time order and stops at the first start that would end after the deadline. A start is skipped if any of its slots is inside the quiet hours, which \texttt{touches\_quiet()} checks, also for quiet hours past midnight such as 22:00--06:00. The cost of a start is the sum of the slot prices times 0.25~h, for 1~kW, and the page multiplies it by the appliance's power. If two starts cost the same, the earlier one wins. The function returns \texttt{(start, cost)}, or nothing if no start fits, and the page then explains why. With at most 96 slots a day the search takes well under a second.
+
+\subsection{Explanation (\texttt{app/explanation.py})}
+\textbf{Purpose.} Explains each plan in one sentence (R6).
+
+\textbf{Implementation.} \texttt{explain()} is a text template. All numbers come from \texttt{savings()} in the savings module, the same function the page uses for its cost and saving, so the text and the numbers on the screen cannot disagree. An example is ``Washing machine runs 03:00--05:00, 40\,\% cheaper than starting at 13:30 (164 instead of 273 KRW).'' The sentence is saved with the run in the decision log.
+
+\subsection{Savings Report (\texttt{app/report.py})}
+\textbf{Purpose.} Computes the cost of a run and the saving compared with a resident without the agent (R8).
+
+\textbf{Implementation.} \texttt{run\_cost()} adds up price $\times$ power $\times$ 0.25~h over the slots of a run. \texttt{savings()} compares the chosen start with the baseline, the same run started at the earliest allowed time, as in Section~IV-H. \texttt{total\_savings()} adds up all planned runs for the summary at the top of the Log screen. Because the prices are wholesale prices, the savings are estimates and not a real electricity bill. The page says so.
+
+\subsection{Manual Override (\texttt{app/override.py})}
+\textbf{Purpose.} Lets the resident cancel or move a planned run (R7).
+
+\textbf{Implementation.} \texttt{move()} checks the new start against the same hard rules as the plan: the run must end by its deadline, stay outside its quiet hours and not overlap another run of the same appliance, which \texttt{clash()} checks. If a rule is broken, it returns the reason, and the page shows it instead of moving the run. A moved run gets status ``Moved'', a new cost and the text ``Changed by user''. \texttt{cancel()} sets the status to ``Cancelled''. In both cases the manual flag is set, so later replanning (R9) must never change the run.
+
+\subsection{Testing}
+Each module has its own test file in \texttt{tests/}, written with pytest by the module's owner, and \texttt{test\_app.py} and \texttt{test\_mobile.py} run the whole page with Streamlit's \texttt{AppTest}, for example clicking Plan, Accept and Move. In total there are 95 tests, and all of them pass. The page tests use a temporary database, a fixed date (Nov.~16, 2026) and a stub instead of the Chronos-2 model, so they give the same result every time and need no network connection. Every change is made on a branch and merged through a pull request that another member reviews.
+
+\subsection{Implementation Status}
+All Must requirements have a working implementation, with these differences from Section~IV:
+\begin{itemize}
+\item Appliances are not started. The page shows the plan, and starting real appliances through LG ThinQ is future work (R1, R5).
+\item The scheduler checks the deadline and the quiet hours, but not yet the maximum household load (R5).
+\item Only prices are forecast. The household usage forecast is not built (R4).
+\item The intent is set with a form. Free text read by an LLM (a Could in R2) is not built.
+\item Replanning (R9, a Could) is not built, but moved and cancelled runs are already marked as manual so it can leave them alone.
+\end{itemize}
+
+\section{Use Cases}\label{sec:use}
+The use cases below show the implemented functions, step by step. Each one names the requirements it demonstrates, and Fig.~\ref{fig:screens} shows the screens. The demo is started with \texttt{streamlit run app.py} and opened at the address Streamlit prints.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{0.19\textwidth}\centering
+\includegraphics[width=\linewidth]{docs/images/01-home.png}\\[2pt]\footnotesize (a) Home
+\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\centering
+\includegraphics[width=\linewidth]{docs/images/02-add-remove.png}\\[2pt]\footnotesize (b) Add or remove
+\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\centering
+\includegraphics[width=\linewidth]{docs/images/03-plan.png}\\[2pt]\footnotesize (c) Plan
+\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\centering
+\includegraphics[width=\linewidth]{docs/images/04-log.png}\\[2pt]\footnotesize (d) Decision log
+\end{minipage}\hfill
+\begin{minipage}[t]{0.19\textwidth}\centering
+\includegraphics[width=\linewidth]{docs/images/05-move.png}\\[2pt]\footnotesize (e) Move a run
+\end{minipage}
+\caption{Screenshots of the demo page for Use Cases 1--5.}
+\label{fig:screens}
+\end{figure*}
+
+\subsection{Use Case 1: See Today's Prices (R3, R4)}
+\begin{enumerate}
+\item The resident opens the page, which starts on the Home screen (Fig.~\ref{fig:screens}a).
+\item The top card shows the price now and whether it is expensive or cheap compared with the middle price of the day.
+\item The bars show the hourly prices. Bars before ``now'' use observed KPX prices where they exist, and bars after it use the forecast. The amber bars mark the cheapest 2 hours in the next 12.
+\item The line under the chart names the forecast method, for example Chronos-2.
+\end{enumerate}
+
+\subsection{Use Case 2: Add or Remove an Appliance (R1)}
+\begin{enumerate}
+\item On Home, the resident presses ``Add or remove'' under the appliances (Fig.~\ref{fig:screens}b).
+\item To add, they fill in name, type, power (W) and cycle time (min) and press Add. An invalid value, such as a power of 0~W or a name that is already used, is refused with a message.
+\item The new appliance appears in the list and on the Plan screen, and it is still there after a reload.
+\item To remove, they pick an appliance and press Remove. If it has planned runs, the page first says how many will be cancelled. The last appliance cannot be removed.
+\end{enumerate}
+
+\subsection{Use Case 3: Plan a Run (R2, R5, R6)}
+\begin{enumerate}
+\item The resident presses Plan next to an appliance, or opens the Plan screen and picks it (Fig.~\ref{fig:screens}c).
+\item They set the run time, ``Start no earlier than'' and ``Done by'', and can turn on quiet hours. The page repeats the intent in words, for example ``From 13:30, done by Friday 07:00.''
+\item The Best time card shows the cheapest allowed start and end, the cost, how much cheaper it is than starting right away, the prices with the run in amber, and the explanation sentence.
+\item If no start fits, for example because the window is shorter than the run, the page explains why and suggests a later deadline or fewer quiet hours.
+\end{enumerate}
+
+\subsection{Use Case 4: Accept a Plan and Read the Log (R6, R8)}
+\begin{enumerate}
+\item On the Plan screen, the resident presses ``Accept plan''. If the same appliance already has a run at that time, the button cannot be pressed and the page says why.
+\item The page opens the Log screen (Fig.~\ref{fig:screens}d). The run is shown with its time, cost, status and explanation, and it is saved in the database.
+\item The dark card at the top adds up all planned runs: their cost with the forecast prices, the cost if each run had started at its earliest time, and the total saving.
+\end{enumerate}
+
+\subsection{Use Case 5: Move or Cancel a Run (R7)}
+\begin{enumerate}
+\item On the Log screen, the resident picks a new time under ``Move to'' for a run (Fig.~\ref{fig:screens}e).
+\item Before anything changes, the page shows the cost at the new time compared with the current one.
+\item The resident presses Move. The run gets status ``Moved'' and the text ``Changed by user''. A move that would miss the deadline, fall in the quiet hours or overlap another run of the same appliance is refused, and the reason is shown.
+\item To cancel, the resident presses Cancel. The run disappears from the log and the savings summary, but it is kept in the database with status ``Cancelled''.
+\end{enumerate}
 
 \begin{thebibliography}{00}
 \bibitem{lgthinq} LG Electronics, ``LG ThinQ'' (app description). [Online]. Available: \url{https://www.apkmirror.com/apk/lgelectronics/lg-smartthinq}
