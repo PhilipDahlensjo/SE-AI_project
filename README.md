@@ -5,6 +5,7 @@
 ## Contents
 
 - [Final product](#final-product)
+- [System architecture](#system-architecture)
 - [Installation](#installation)
 - [Group members](#group-members)
 - [I. Introduction](#i-introduction)
@@ -23,6 +24,12 @@ This screenshot was taken on a mobile device and shows the EnergyPilot home scre
 The appliance cards show each device's cycle length, power, and any scheduled start time. Residents can create a schedule in **Plan** and review, move, or cancel accepted runs in **Log**. The demo uses Korean wholesale electricity prices, so the costs are estimates.
 
 <img src="docs/images/10-mobile-view.png" alt="EnergyPilot mobile interface" width="320">
+
+## System architecture
+
+EnergyPilot runs on the resident's own computer. The browser shows one Streamlit page (`app.py`), which calls one small Python module per requirement in `app/`. The forecasting code in `ai/` predicts today's KPX prices with Chronos-2 and returns the same price table that the scheduler uses. The AI only forecasts prices: a deterministic scheduler picks the start time, so every plan can be tested and explained. Real LG appliances are the next step and are simulated in the demo.
+
+![EnergyPilot system architecture: the browser, app.py and the app/ modules, the ai/ forecasting code, Hugging Face and KPX, and LG appliances as the next step](docs/architecture.png)
 
 ## Installation
 
