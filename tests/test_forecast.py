@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # so "app" can be imported when running pytest
 from app import forecast
@@ -9,7 +10,16 @@ from app import forecast
 MONDAY = pd.Timestamp("2026-11-16")
 
 
-def test_forecast_uses_the_latest_matching_weekday(monkeypatch):
+@pytest.fixture
+def prices_until_monday(monkeypatch, tmp_path):
+    """The real KPX file cut after Nov 16, so the tests don't change when newer prices are added."""
+    path = tmp_path / "prices_15min.csv"
+    prices = pd.read_csv(forecast.PRICES)
+    prices[prices["start"] < "2026-11-17"].to_csv(path, index=False)
+    monkeypatch.setattr(forecast, "PRICES", path)
+
+
+def test_forecast_uses_the_latest_matching_weekday(monkeypatch, prices_until_monday):
     day = pd.Timestamp("2026-12-02")
     monkeypatch.setattr(forecast, "current_day", lambda: day)
 
@@ -52,7 +62,7 @@ def test_chronos_file_is_used_when_it_exists(monkeypatch, tmp_path):
     assert prices["start"].tolist() == list(starts)
 
 
-def test_actual_prices_are_for_the_requested_day():
+def test_actual_prices_are_for_the_requested_day(prices_until_monday):
     actual = forecast.load_actual(MONDAY)
     assert len(actual) == 96
     assert actual["start"].dt.normalize().eq(MONDAY).all()
