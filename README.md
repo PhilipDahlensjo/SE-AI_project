@@ -6,6 +6,8 @@ EnergyPilot uses electricity price forecasts to suggest when to run a washing ma
 
 **[Demo video](https://youtu.be/NqiOY3gxA-Q)**
 
+**CSE406 Software Engineering:** [Final report (PDF)](EnergyPilot_reports.pdf) · [Presentation (PDF)](docs/EnergyPilot_presentation.pdf)
+
 ## Contents
 
 - [Final product](#final-product)
