@@ -1,4 +1,4 @@
-% EnergyPilot: documents A, B, C and D (CSE 406, Phase 2 Term Project), built to EnergyPilot_reports.pdf
+% EnergyPilot: final report, documents A-E (CSE 406, Phase 2 Term Project), built to EnergyPilot_reports.pdf
 % Build: pdflatex main.tex (run twice). Also works on Overleaf (IEEEtran is built in).
 \documentclass[conference,a4paper]{IEEEtran}
 \IEEEoverridecommandlockouts
@@ -50,7 +50,7 @@
 \maketitle
 
 \begin{abstract}
-EnergyPilot is a software agent that plans when household appliances run, so they run at the cheapest suitable time, without the resident having to program anything. The resident states an intent, for example ``the laundry should be done by 07:00'', and the agent turns it into a schedule based on forecast electricity prices. The resident accepts or changes the plan, and every decision comes with a short explanation. This document extends our requirement document with the specification, design and implementation phases. It lists nine requirements in one list, describes a deliberately simple development environment (one language, Python, with a local web interface and a local database, at no cost), reviews the software and algorithms we build on, specifies at pseudocode level how each requirement will be implemented, and describes the architecture, the modules and five use cases of the implemented system. The first version plans with forecasts of South Korean wholesale electricity prices and simulates the appliances.
+EnergyPilot is a software agent that plans when household appliances run, so they run at the cheapest suitable time, without the resident having to program anything. The resident states an intent, for example ``the laundry should be done by 07:00'', and the agent turns it into a schedule based on forecast electricity prices. The resident accepts or changes the plan, and every decision comes with a short explanation. This is the final report of the project, from requirements to implementation. It lists nine requirements in one list, describes a deliberately simple development environment (one language, Python, with a local web interface and a local database, at no cost), reviews the software and algorithms we build on, specifies at pseudocode level how each requirement will be implemented, describes the architecture, the modules and five use cases of the implemented system, and ends with what we learned. The first version plans with forecasts of South Korean wholesale electricity prices and simulates the appliances.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -99,7 +99,9 @@ The client is a household that pays the electricity bill and owns several connec
 
 \textbf{Matter} is a connectivity standard that lets devices from different brands work together \cite{matter}. It is relevant if EnergyPilot is later connected to real devices.
 
-In the material we found, none of these products lets the user state an intent (a deadline) that an agent turns into a schedule across several appliances based on electricity prices. We will verify this in the apps before the final report. All online sources in this document were accessed on Nov.~5, 2026.
+\textbf{Tibber} is an electricity retailer in Europe. Its Smart Charging feature lets the user set a departure time and a target battery level, and then charges an electric car in the cheapest hours before that time \cite{tibber}. This is the same idea as EnergyPilot, but only for car charging.
+
+Based on the product pages and documentation we reviewed, none of these products lets the user state an intent (a deadline) that an agent turns into a schedule across several household appliances based on electricity prices. All online sources in this document were accessed on Nov.~5, 2026, except \cite{tibber}, which was accessed on Dec.~13, 2026.
 
 \subsection{Scope}
 The first version covers scheduling of flexible appliances (washing machine, dryer, dishwasher and one climate device), price and usage forecasting, a simple user interface and a savings report. The app runs on the user's own computer and keeps its data in a local file, so there is no login in the first version. Real hardware, billing integration, solar production and a cloud service are out of scope for now.
@@ -580,6 +582,20 @@ The use cases below show the implemented functions, step by step. Each one names
 \item To cancel, the resident presses Cancel. The run disappears from the log and the savings summary, but it is kept in the database with status ``Cancelled''.
 \end{enumerate}
 
+\section{Software Installation Guide}
+The installation steps are in the \emph{Installation} section of the repository README, and a user guide with screenshots is in \texttt{docs/user-guide.md}. In short, the user installs Git and Python 3.12, clones the repository, creates a virtual environment, installs the packages in \texttt{requirements.txt} and starts the page with \texttt{streamlit run app.py}. The KPX price data is included in the repository, and the Chronos-2 model is downloaded the first time the page starts. The tests are run with \texttt{pytest} from the project folder.
+
+\section{Discussion}
+The project combined two courses in one repository: the whole system for this course, and the price forecast for our AI course. The two groups differ by one member each, so we had to keep track of who owns which part and write two author lists. We split the work by requirement, and before anyone built on another person's code we wrote the shared formats, such as the price table and the run, into one file in the repository (\texttt{AGENTS.md}). This let us work in parallel and test each module on its own, and it is the decision we would repeat first.
+
+All members used an AI coding assistant with the same project rules. It made it possible to build a working system in a short time, but it also made it easy to produce more code than we could review. We learned to keep each change small, to work on a branch and to have another member review each pull request before it was merged.
+
+Our first task list had four large issues, one per member, and we did not make much progress with it. We replaced it with smaller issues that each could be finished in a day or two, which worked much better. We set up a Slack channel connected to GitHub, so new issues and pull requests would show up there, but in practice we talked in a Messenger group chat instead, because everyone already used it. We wrote every decision into the repository, because messages in the chat were easy to miss.
+
+The data caused several non-technical problems. KPX prices had to be downloaded by hand from the EPSIS website, so our price file ended weeks before the demo, and the app had to forecast across the gap. When we added newer prices, three tests broke because they assumed the old end date. We fixed this by giving the tests their own fixed copy of the data. Late in the project we also rebuilt the page as a phone app, which meant that the architecture figure, the user guide and the tests had to be updated just before the presentation.
+
+To improve, we would start the integration earlier, import new prices automatically every day, compare the forecasts by the cost of the planned runs and not only by their error, and test the app with real residents.
+
 \begin{thebibliography}{00}
 \bibitem{lgthinq} LG Electronics, ``LG ThinQ'' (app description). [Online]. Available: \url{https://www.apkmirror.com/apk/lgelectronics/lg-smartthinq}
 \bibitem{stnews} SmartThings, ``New SmartThings Energy features take home energy management to next level,'' Samsung Newsroom, Jun. 27, 2023. [Online]. Available: \url{https://news.samsung.com/us/samsung-new-smartthings-energy-features-take-home-energy-management-next-level}
@@ -587,6 +603,7 @@ The use cases below show the implemented functions, step by step. Each one names
 \bibitem{nest} Google, ``Nest Thermostat,'' Google Store. [Online]. Available: \url{https://store.google.com/product/nest_thermostat?hl=en-us}
 \bibitem{nestnews} ``Google Home app update brings new features for smart thermostats,'' Notebookcheck. [Online]. Available: \url{https://www.notebookcheck.net/Google-Home-App-update-brings-new-features-for-smart-thermostats.1098863.0.html}
 \bibitem{matter} Connectivity Standards Alliance, ``Matter.'' [Online]. Available: \url{https://csa-iot.org/all-solutions/matter/}
+\bibitem{tibber} Tibber, ``What is Smart Charging?'' Tibber Help Center. [Online]. Available: \url{https://support.tibber.com/hc/en-us/articles/48351672486417-What-is-Smart-Charging}
 \bibitem{lightsail} Amazon Web Services, ``Lightsail instance bundles.'' [Online]. Available: \url{https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html}
 \bibitem{hyndman} R. J. Hyndman and G. Athanasopoulos, \emph{Forecasting: Principles and Practice}, 3rd ed. Melbourne, Australia: OTexts, 2021. [Online]. Available: \url{https://otexts.com/fpp3/}
 \bibitem{chronos} A. F. Ansari \emph{et al.}, ``Chronos: Learning the language of time series,'' \emph{Trans. Mach. Learn. Res.}, 2024.
